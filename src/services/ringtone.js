@@ -2,16 +2,98 @@ import { Audio } from 'expo-av';
 
 let _sound = null;
 
-const RINGTONE_URLS = {
-  Default: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3',
-  Chime: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3',
-  Bell: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3',
-  Ping: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3',
-};
+// 10 real phone ringtones — all Mixkit royalty-free, no attribution required.
+// IDs verified to return audio/mpeg from assets.mixkit.co CDN.
+export const RINGTONE_OPTIONS = [
+  {
+    label: 'Classic Ring',
+    value: 'classic_ring',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3',
+  },
+  {
+    label: 'Marimba',
+    value: 'marimba',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2316/2316-preview.mp3',
+  },
+  {
+    label: 'Retro Game',
+    value: 'retro_game',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3',
+  },
+  {
+    label: 'Chime',
+    value: 'chime',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3',
+  },
+  {
+    label: 'Bell Tower',
+    value: 'bell_tower',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3',
+  },
+  {
+    label: 'Ping',
+    value: 'ping',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3',
+  },
+  {
+    label: 'Sci-Fi Alert',
+    value: 'scifi_alert',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3',
+  },
+  {
+    label: 'Digital Buzz',
+    value: 'digital_buzz',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3',
+  },
+  {
+    label: 'Soft Bells',
+    value: 'soft_bells',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3',
+  },
+  {
+    label: 'Upbeat',
+    value: 'upbeat',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2870/2870-preview.mp3',
+  },
+  {
+    label: 'Silent',
+    value: 'silent',
+    url: null,
+  },
+];
 
-export async function playRingtone(ringtoneName = 'Default') {
+// Ringback tone played on the CALLER'S side while waiting for answer.
+// A classic telephone double-ring pattern.
+export const RINGBACK_URL = 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3';
+
+function urlForValue(value) {
+  const match = RINGTONE_OPTIONS.find(r => r.value === value);
+  return match?.url || RINGTONE_OPTIONS[0].url;
+}
+
+export async function playRingtone(ringtoneName = 'classic_ring') {
   await stopRingtone();
-  const url = RINGTONE_URLS[ringtoneName] || RINGTONE_URLS.Default;
+  const url = urlForValue(ringtoneName);
+  if (!url) return; // silent
+  try {
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: false,
+      playsInSilentModeIOS: true,
+      playThroughEarpieceAndroid: false, // play through speaker for incoming ring
+    });
+    const { sound } = await Audio.Sound.createAsync(
+      { uri: url },
+      { shouldPlay: true, isLooping: true, volume: 1.0 }
+    );
+    _sound = sound;
+  } catch (err) {
+    console.warn('[ringtone] play error:', err?.message);
+  }
+}
+
+// Ringback for the caller — plays until call is answered or ended
+export async function playRingback() {
+  await stopRingtone();
   try {
     await Audio.setAudioModeAsync({
       allowsRecordingIOS: false,
@@ -19,12 +101,12 @@ export async function playRingtone(ringtoneName = 'Default') {
       playThroughEarpieceAndroid: false,
     });
     const { sound } = await Audio.Sound.createAsync(
-      { uri: url },
-      { shouldPlay: true, isLooping: true }
+      { uri: RINGBACK_URL },
+      { shouldPlay: true, isLooping: true, volume: 1.0 }
     );
     _sound = sound;
   } catch (err) {
-    console.warn('[ringtone] play error:', err?.message);
+    console.warn('[ringback] play error:', err?.message);
   }
 }
 

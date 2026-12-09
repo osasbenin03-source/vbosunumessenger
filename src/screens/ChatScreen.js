@@ -28,6 +28,8 @@ export default function ChatScreen({ navigation, route }) {
   const flatRef = useRef(null);
   const timerRef = useRef(null);
   const scrolledToUnread = useRef(false);
+  const [playingId, setPlayingId] = useState(null);
+  const soundRef = useRef(null);
 
   useEffect(() => {
     if (!chatId) return;
@@ -46,7 +48,10 @@ export default function ChatScreen({ navigation, route }) {
         }
       }
     }, user?.uid);
-    return unsub;
+    return () => {
+      unsub();
+      soundRef.current?.unloadAsync().catch(() => {});
+    };
   }, [chatId]);
 
   async function handleSend() {
@@ -58,6 +63,35 @@ export default function ChatScreen({ navigation, route }) {
     } catch (err) {
       Alert.alert('Error', 'Message failed to send');
       setText(t);
+    }
+  }
+
+  async function playVoiceNote(msgId, url) {
+    // If already playing this one, stop it
+    if (playingId === msgId) {
+      try { await soundRef.current?.stopAsync(); await soundRef.current?.unloadAsync(); } catch (_) {}
+      soundRef.current = null;
+      setPlayingId(null);
+      return;
+    }
+    // Stop any currently playing sound
+    try { await soundRef.current?.stopAsync(); await soundRef.current?.unloadAsync(); } catch (_) {}
+    soundRef.current = null;
+    setPlayingId(msgId);
+    try {
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true, playThroughEarpieceAndroid: false });
+      const { sound } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true });
+      soundRef.current = sound;
+      sound.setOnPlaybackStatusUpdate(status => {
+        if (status.didJustFinish) {
+          sound.unloadAsync().catch(() => {});
+          soundRef.current = null;
+          setPlayingId(null);
+        }
+      });
+    } catch (err) {
+      setPlayingId(null);
+      Alert.alert('Playback error', err.message);
     }
   }
 
@@ -171,11 +205,17 @@ export default function ChatScreen({ navigation, route }) {
           {item.type === 'image' && item.mediaUrl && (
             <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
           )}
-          {(item.type === 'audio' || item.type === 'voice') && (
-            <TouchableOpacity style={styles.audioRow}>
-              <Ionicons name="play-circle" size={32} color={isMine ? '#fff' : '#008751'} />
+          {(item.type === 'audio' || item.type === 'voice') && item.mediaUrl && (
+            <TouchableOpacity style={styles.audioRow} onPress={() => playVoiceNote(item.id, item.mediaUrl)}>
+              <Ionicons
+                name={playingId === item.id ? 'pause-circle' : 'play-circle'}
+                size={32}
+                color={isMine ? '#fff' : '#008751'}
+              />
               <Text style={[styles.audioDur, isMine && { color: '#fff' }]}>
-                {item.duration ? `${Math.floor(item.duration / 60)}:${String(item.duration % 60).padStart(2, '0')}` : 'Voice note'}
+                {item.duration
+                  ? `${Math.floor(item.duration / 60)}:${String(item.duration % 60).padStart(2, '0')}`
+                  : 'Voice note'}
               </Text>
             </TouchableOpacity>
           )}

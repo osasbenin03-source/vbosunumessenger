@@ -11,27 +11,36 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { signOut, updateUserProfile } from '../services/authService';
 import { useAuth } from '../hooks/useAuth';
+import { RINGTONE_OPTIONS } from '../services/ringtone';
+import { useLanguage } from '../i18n/LanguageContext';
+import translations from '../i18n/translations';
 
 const APP_VERSION = '1.0.0';
 
-const RINGTONE_OPTIONS = [
-  { label: 'Default', value: 'Default', url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
-  { label: 'Chime', value: 'Chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
-  { label: 'Bell', value: 'Bell', url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
-  { label: 'Ping', value: 'Ping', url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3' },
-  { label: 'Silent', value: 'Silent', url: null },
-];
-
+// Notification tones — shorter alert sounds
 const NOTIFICATION_TONE_OPTIONS = [
-  { label: 'Default', value: 'Default', url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
-  { label: 'Chime', value: 'Chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
-  { label: 'Bell', value: 'Bell', url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
-  { label: 'Ping', value: 'Ping', url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3' },
-  { label: 'Silent', value: 'Silent', url: null },
+  { label: 'Default Ping', value: 'default_ping', url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3' },
+  { label: 'Chime', value: 'chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
+  { label: 'Soft Bell', value: 'soft_bell', url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3' },
+  { label: 'Pop', value: 'pop', url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3' },
+  { label: 'Alert', value: 'alert', url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3' },
+  { label: 'Silent', value: 'silent', url: null },
 ];
 
 export default function SettingsScreen({ navigation }) {
   const { user } = useAuth();
+  const { selectedLanguage, setLanguage } = useLanguage();
+  const LANGUAGE_LIST = Object.entries(translations).map(([code, val]) => ({
+    code, name: val.name, region: val.region || '',
+  }));
+  const [showLangPicker, setShowLangPicker] = useState(false);
+  const [langSearch, setLangSearch] = useState('');
+  const filteredLangs = langSearch
+    ? LANGUAGE_LIST.filter(l =>
+        l.name.toLowerCase().includes(langSearch.toLowerCase()) ||
+        l.region.toLowerCase().includes(langSearch.toLowerCase()))
+    : LANGUAGE_LIST;
+  const currentLangName = translations[selectedLanguage]?.name || 'English';
 
   // Profile
   const [displayName, setDisplayName] = useState(user?.displayName || '');
@@ -44,8 +53,8 @@ export default function SettingsScreen({ navigation }) {
   const [notifCalls, setNotifCalls] = useState(true);
 
   // Ringtone & notification tone
-  const [ringtone, setRingtone] = useState('Default');
-  const [notificationTone, setNotificationTone] = useState('Default');
+  const [ringtone, setRingtone] = useState('classic_ring');
+  const [notificationTone, setNotificationTone] = useState('default_ping');
   const [showRingtonePicker, setShowRingtonePicker] = useState(false);
   const [showNotifTonePicker, setShowNotifTonePicker] = useState(false);
   const [previewSound, setPreviewSound] = useState(null);
@@ -313,7 +322,7 @@ export default function SettingsScreen({ navigation }) {
             <Ionicons name="call-outline" size={22} color="#666" />
             <View style={styles.rowRight}>
               <Text style={styles.rowText}>Incoming call ringtone</Text>
-              <Text style={styles.rowSub}>{ringtone}</Text>
+              <Text style={styles.rowSub}>{RINGTONE_OPTIONS.find(r => r.value === ringtone)?.label || ringtone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#ccc" />
           </TouchableOpacity>
@@ -321,7 +330,20 @@ export default function SettingsScreen({ navigation }) {
             <Ionicons name="notifications-outline" size={22} color="#666" />
             <View style={styles.rowRight}>
               <Text style={styles.rowText}>Message notification tone</Text>
-              <Text style={styles.rowSub}>{notificationTone}</Text>
+              <Text style={styles.rowSub}>{NOTIFICATION_TONE_OPTIONS.find(r => r.value === notificationTone)?.label || notificationTone}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#ccc" />
+          </TouchableOpacity>
+        </View>
+
+        {/* ── LANGUAGE ────────────────────────────────────────────────── */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>LANGUAGE</Text>
+          <TouchableOpacity style={styles.row} onPress={() => setShowLangPicker(true)}>
+            <Ionicons name="language-outline" size={22} color="#666" />
+            <View style={styles.rowRight}>
+              <Text style={styles.rowText}>App Language</Text>
+              <Text style={styles.rowSub}>{currentLangName}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#ccc" />
           </TouchableOpacity>
@@ -375,6 +397,42 @@ export default function SettingsScreen({ navigation }) {
         onSelect={selectNotificationTone}
         title="Message Notification Tone"
       />
+
+      <Modal visible={showLangPicker} animationType="slide" transparent onRequestClose={() => setShowLangPicker(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { maxHeight: '80%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select Language</Text>
+              <TouchableOpacity onPress={() => { setLangSearch(''); setShowLangPicker(false); }}>
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.langSearch}
+              placeholder="Search language..."
+              placeholderTextColor="#aaa"
+              value={langSearch}
+              onChangeText={setLangSearch}
+            />
+            <FlatList
+              data={filteredLangs}
+              keyExtractor={item => item.code}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.toneRow}
+                  onPress={() => { setLanguage(item.code); setLangSearch(''); setShowLangPicker(false); }}
+                >
+                  <View style={{flex: 1}}>
+                    <Text style={[styles.toneName, selectedLanguage === item.code && styles.toneNameSelected]}>{item.name}</Text>
+                    {item.region ? <Text style={{fontSize: 12, color: '#888'}}>{item.region}</Text> : null}
+                  </View>
+                  {selectedLanguage === item.code && <Ionicons name="checkmark-circle" size={22} color="#008751" />}
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -441,4 +499,9 @@ const styles = StyleSheet.create({
   toneNameSelected: { color: '#008751', fontWeight: '700' },
   doneBtn: { backgroundColor: '#008751', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 16 },
   doneBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  langSearch: {
+    borderWidth: 1, borderColor: '#ddd', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 8, fontSize: 15,
+    color: '#1a1a1a', marginBottom: 12,
+  },
 });

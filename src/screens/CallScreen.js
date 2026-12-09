@@ -6,6 +6,7 @@ import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../ser
 import { useAuth } from '../hooks/useAuth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { playRingback, stopRingtone } from '../services/ringtone';
 
 let RTCView = null;
 try {
@@ -32,9 +33,16 @@ export default function CallScreen({ navigation, route }) {
 
     const callbacks = {
       onLocalStream: s => { if (!cancelled) setLocalStream(s); },
-      onRemoteStream: s => { if (!cancelled) setRemoteStream(s); setConnected(true); },
+      onRemoteStream: s => {
+        if (!cancelled) {
+          setRemoteStream(s);
+          setConnected(true);
+          stopRingtone(); // stop ringback the moment remote audio arrives
+        }
+      },
       onStateChange: status => {
         if (!cancelled && ['ended', 'declined', 'missed'].includes(status)) {
+          stopRingtone();
           cleanup();
           navigation.goBack();
         }
@@ -46,8 +54,13 @@ export default function CallScreen({ navigation, route }) {
         if (!cancelled) setCallError(err.message);
       });
     } else {
+      // Caller hears ringback while waiting
+      playRingback().catch(() => {});
       startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
-        if (!cancelled) setCallError(err.message);
+        if (!cancelled) {
+          stopRingtone();
+          setCallError(err.message);
+        }
       });
     }
 
@@ -55,8 +68,12 @@ export default function CallScreen({ navigation, route }) {
     const unsub = onSnapshot(doc(db, 'calls', callId), snap => {
       if (!snap.exists()) return;
       const status = snap.data()?.status;
-      if (status === 'active' && !connected) setConnected(true);
+      if (status === 'active') {
+        stopRingtone(); // stop ringback when callee answers
+        if (!connected) setConnected(true);
+      }
       if (['ended', 'declined', 'missed'].includes(status)) {
+        stopRingtone();
         cleanup();
         navigation.goBack();
       }
@@ -64,6 +81,7 @@ export default function CallScreen({ navigation, route }) {
 
     return () => {
       cancelled = true;
+      stopRingtone();
       unsub();
     };
   }, [callId, user?.uid, isCallee]);
@@ -89,6 +107,7 @@ export default function CallScreen({ navigation, route }) {
   }
 
   async function handleEnd() {
+    stopRingtone();
     cleanup();
     if (isCallee && !connected) {
       await declineCall(callId);

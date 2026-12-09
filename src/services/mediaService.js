@@ -10,7 +10,7 @@ export async function uploadMedia(uri, type, folder = 'general') {
   const info = await FileSystem.getInfoAsync(uri);
   if (!info.exists) throw new Error('File not found: ' + uri);
 
-  const ext = uri.split('.').pop()?.toLowerCase() || (type === 'audio' ? 'm4a' : type === 'image' ? 'jpg' : 'mp4');
+  const ext = type === 'audio' ? 'm4a' : (uri.split('.').pop()?.toLowerCase() || (type === 'image' ? 'jpg' : 'mp4'));
   const filename = `${folder}/${Date.now()}.${ext}`;
 
   // URL format: .../storage/v1/object/<bucket>/<filename>
@@ -41,6 +41,7 @@ export async function uploadMedia(uri, type, folder = 'general') {
       apikey: SUPABASE_ANON_KEY,
       'Content-Type': contentType,
       'x-upsert': 'true',
+      'Cache-Control': 'no-cache',
     },
   });
 
