@@ -7,9 +7,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { searchContacts } from '../services/contactsService';
 import { getOrCreateChat } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function ContactsScreen({ navigation }) {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,7 +63,7 @@ export default function ContactsScreen({ navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.title}>New Chat</Text>
+        <Text style={styles.title}>{t('newChat')}</Text>
       </View>
 
       <View style={styles.searchBox}>

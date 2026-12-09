@@ -14,7 +14,7 @@ import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 
 export default function ChatScreen({ navigation, route }) {
-  const { chatId, chatName, contactUid } = route.params || {};
+  const { chatId, chatName, contactUid, hasUnread } = route.params || {};
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -24,12 +24,24 @@ export default function ChatScreen({ navigation, route }) {
   const [uploading, setUploading] = useState(false);
   const flatRef = useRef(null);
   const timerRef = useRef(null);
+  const scrolledToUnread = useRef(false);
 
   useEffect(() => {
     if (!chatId) return;
     const unsub = listenMessages(chatId, msgs => {
       setMessages(msgs);
       markAsRead(chatId, user?.uid).catch(() => {});
+      // Scroll to first unread on initial load
+      if (hasUnread && !scrolledToUnread.current && msgs.length > 0) {
+        scrolledToUnread.current = true;
+        // Find first message not read by this user
+        const firstUnreadIdx = msgs.findIndex(m => !(m.readBy || []).includes(user?.uid));
+        if (firstUnreadIdx > 0) {
+          setTimeout(() => {
+            flatRef.current?.scrollToIndex({ index: firstUnreadIdx, animated: true });
+          }, 300);
+        }
+      }
     });
     return unsub;
   }, [chatId]);

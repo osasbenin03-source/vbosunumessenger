@@ -4,6 +4,29 @@ import {
   serverTimestamp, updateDoc, writeBatch, setDoc,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { sendPushNotification } from './notificationService';
+
+export async function createGroup(name, memberUids, creatorUid) {
+  const participants = [creatorUid, ...memberUids.filter(u => u !== creatorUid)];
+  const chatRef = await addDoc(collection(db, 'chats'), {
+    isGroup: true,
+    groupName: name,
+    participants,
+    createdBy: creatorUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastMessage: null,
+    unreadCounts: {},
+  });
+  await setDoc(doc(db, 'groups', chatRef.id), {
+    groupName: name,
+    participants,
+    createdBy: creatorUid,
+    chatId: chatRef.id,
+    createdAt: serverTimestamp(),
+  });
+  return chatRef.id;
+}
 
 export async function getOrCreateChat(uid1, uid2) {
   // Look for existing chat
@@ -60,6 +83,33 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
   });
 
   await batch.commit();
+
+  // Send push notifications to other participants
+  try {
+    const chatSnap = await getDoc(doc(db, 'chats', chatId));
+    if (chatSnap.exists()) {
+      const chatData = chatSnap.data();
+      const participants = chatData.participants || [];
+      const others = participants.filter(uid => uid !== senderId);
+      for (const uid of others) {
+        try {
+          // Increment unread count
+          await updateDoc(doc(db, 'chats', chatId), {
+            [`unreadCounts.${uid}`]: (chatData.unreadCounts?.[uid] || 0) + 1,
+          });
+        } catch (_) {}
+        try {
+          const userSnap = await getDoc(doc(db, 'users', uid));
+          const pushToken = userSnap.data()?.pushToken;
+          if (pushToken) {
+            const title = chatData.isGroup ? (chatData.groupName || 'Group') : 'New message';
+            await sendPushNotification(pushToken, title, text || type);
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+
   return msgRef.id;
 }
 

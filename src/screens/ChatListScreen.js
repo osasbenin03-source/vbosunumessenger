@@ -6,12 +6,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { listenChatList } from '../services/messagingService';
-import { getOrCreateChat } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { formatDistanceToNow } from 'date-fns';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function ChatListScreen({ navigation }) {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [chats, setChats] = useState([]);
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
@@ -33,6 +34,7 @@ export default function ChatListScreen({ navigation }) {
     : chats;
 
   function getOtherName(chat) {
+    if (chat.isGroup) return chat.groupName || 'Group';
     const otherId = (chat.participants || []).find(id => id !== user?.uid);
     return chat.participantNames?.[otherId] || otherId || 'Unknown';
   }
@@ -43,6 +45,10 @@ export default function ChatListScreen({ navigation }) {
       const date = ts.seconds ? new Date(ts.seconds * 1000) : new Date(ts);
       return formatDistanceToNow(date, { addSuffix: false });
     } catch (_) { return ''; }
+  }
+
+  function getUnreadCount(chat) {
+    return chat.unreadCounts?.[user?.uid] || 0;
   }
 
   return (
@@ -64,7 +70,7 @@ export default function ChatListScreen({ navigation }) {
           <TextInput
             ref={searchRef}
             style={styles.searchInput}
-            placeholder="Search chats..."
+            placeholder={t('search') + ' chats...'}
             value={search}
             onChangeText={setSearch}
             placeholderTextColor="#aaa"
@@ -83,20 +89,38 @@ export default function ChatListScreen({ navigation }) {
           const name = getOtherName(item);
           const preview = item.lastMessage?.text || '';
           const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
+          const unread = getUnreadCount(item);
           return (
             <TouchableOpacity
               style={styles.chatItem}
-              onPress={() => navigation.navigate('Chat', { chatId: item.id, chatName: name })}
+              onPress={() => {
+                const screen = item.isGroup ? 'GroupChat' : 'Chat';
+                navigation.navigate(screen, {
+                  chatId: item.id,
+                  chatName: name,
+                  hasUnread: unread > 0,
+                });
+              }}
             >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+              <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
+                {item.isGroup
+                  ? <Ionicons name="people" size={22} color="#fff" />
+                  : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+                }
               </View>
               <View style={styles.chatInfo}>
                 <View style={styles.chatTop}>
-                  <Text style={styles.chatName} numberOfLines={1}>{name}</Text>
-                  <Text style={styles.chatTime}>{time}</Text>
+                  <Text style={[styles.chatName, unread > 0 && styles.chatNameBold]} numberOfLines={1}>{name}</Text>
+                  <Text style={[styles.chatTime, unread > 0 && styles.chatTimeGreen]}>{time}</Text>
                 </View>
-                <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>
+                <View style={styles.chatBottom}>
+                  <Text style={[styles.chatPreview, unread > 0 && styles.chatPreviewBold]} numberOfLines={1}>{preview}</Text>
+                  {unread > 0 && (
+                    <View style={styles.unreadBadge}>
+                      <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+                    </View>
+                  )}
+                </View>
               </View>
             </TouchableOpacity>
           );
@@ -105,8 +129,8 @@ export default function ChatListScreen({ navigation }) {
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="chatbubbles-outline" size={64} color="#ccc" />
-            <Text style={styles.emptyText}>No chats yet</Text>
-            <Text style={styles.emptyHint}>Tap + to start a conversation</Text>
+            <Text style={styles.emptyText}>{t('noChats')}</Text>
+            <Text style={styles.emptyHint}>{t('startConversation')}</Text>
           </View>
         }
       />
@@ -131,12 +155,18 @@ const styles = StyleSheet.create({
   avatarText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
   chatInfo: { flex: 1 },
   chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
-  chatName: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
+  chatBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  chatName: { fontSize: 15, fontWeight: '600', color: '#1a1a1a', flex: 1 },
+  chatNameBold: { fontWeight: '800' },
   chatTime: { fontSize: 11, color: '#888' },
-  chatPreview: { fontSize: 13, color: '#666' },
+  chatTimeGreen: { color: '#008751', fontWeight: '700' },
+  chatPreview: { fontSize: 13, color: '#666', flex: 1 },
+  chatPreviewBold: { fontWeight: '700', color: '#333' },
   sep: { height: 1, backgroundColor: '#f0f0f0', marginLeft: 76 },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
   emptyText: { fontSize: 18, fontWeight: 'bold', color: '#333', marginTop: 16 },
   emptyHint: { fontSize: 13, color: '#888', marginTop: 6 },
   fab: { position: 'absolute', bottom: 24, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center', elevation: 6 },
+  unreadBadge: { backgroundColor: '#008751', borderRadius: 12, minWidth: 22, height: 22, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5 },
+  unreadBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
 });

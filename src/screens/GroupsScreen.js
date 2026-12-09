@@ -1,0 +1,225 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View, Text, FlatList, TouchableOpacity, StyleSheet,
+  TextInput, StatusBar, Modal, ActivityIndicator, Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useAuth } from '../hooks/useAuth';
+import { listenChatList, createGroup } from '../services/messagingService';
+import { searchContacts } from '../services/contactsService';
+import { formatDistanceToNow } from 'date-fns';
+
+export default function GroupsScreen({ navigation }) {
+  const { user } = useAuth();
+  const [groups, setGroups] = useState([]);
+  const [showCreate, setShowCreate] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [memberQuery, setMemberQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsub = listenChatList(user.uid, all => {
+      setGroups(all.filter(c => c.isGroup));
+    });
+    return unsub;
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (memberQuery.trim().length < 2) { setSearchResults([]); return; }
+    setSearching(true);
+    searchContacts(memberQuery.trim(), user?.uid).then(r => {
+      setSearchResults(r);
+    }).catch(() => {}).finally(() => setSearching(false));
+  }, [memberQuery]);
+
+  function toggleMember(contact) {
+    setSelectedMembers(prev => {
+      const exists = prev.find(m => m.uid === contact.uid);
+      return exists ? prev.filter(m => m.uid !== contact.uid) : [...prev, contact];
+    });
+  }
+
+  async function handleCreate() {
+    if (!groupName.trim()) return Alert.alert('Error', 'Please enter a group name');
+    if (selectedMembers.length === 0) return Alert.alert('Error', 'Please select at least one member');
+    setCreating(true);
+    try {
+      const memberUids = selectedMembers.map(m => m.uid);
+      const chatId = await createGroup(groupName.trim(), memberUids, user.uid);
+      setShowCreate(false);
+      setGroupName('');
+      setSelectedMembers([]);
+      setMemberQuery('');
+      navigation.navigate('GroupChat', { chatId, chatName: groupName.trim() });
+    } catch (err) {
+      Alert.alert('Error', 'Could not create group');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    try {
+      const date = ts.seconds ? new Date(ts.seconds * 1000) : new Date(ts);
+      return formatDistanceToNow(date, { addSuffix: false });
+    } catch (_) { return ''; }
+  }
+
+  return (
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" backgroundColor="#005c38" />
+      <LinearGradient colors={['#008751', '#005c38']} style={styles.header}>
+        <Text style={styles.headerTitle}>Groups</Text>
+      </LinearGradient>
+
+      <FlatList
+        data={groups}
+        keyExtractor={i => i.id}
+        renderItem={({ item }) => {
+          const preview = item.lastMessage?.text || '';
+          const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
+          return (
+            <TouchableOpacity
+              style={styles.chatItem}
+              onPress={() => navigation.navigate('GroupChat', { chatId: item.id, chatName: item.groupName || 'Group' })}
+            >
+              <View style={[styles.avatar, { backgroundColor: '#1565c0' }]}>
+                <Ionicons name="people" size={22} color="#fff" />
+              </View>
+              <View style={styles.chatInfo}>
+                <View style={styles.chatTop}>
+                  <Text style={styles.chatName} numberOfLines={1}>{item.groupName || 'Group'}</Text>
+                  <Text style={styles.chatTime}>{time}</Text>
+                </View>
+                <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        }}
+        ItemSeparatorComponent={() => <View style={styles.sep} />}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Ionicons name="people-outline" size={64} color="#ccc" />
+            <Text style={styles.emptyText}>No groups yet</Text>
+            <Text style={styles.emptyHint}>Tap + to create a group</Text>
+          </View>
+        }
+      />
+
+      <TouchableOpacity style={styles.fab} onPress={() => setShowCreate(true)}>
+        <Ionicons name="add" size={30} color="#fff" />
+      </TouchableOpacity>
+
+      {/* Create Group Modal */}
+      <Modal visible={showCreate} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Create Group</Text>
+              <TouchableOpacity onPress={() => { setShowCreate(false); setGroupName(''); setSelectedMembers([]); setMemberQuery(''); }}>
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Group name"
+              value={groupName}
+              onChangeText={setGroupName}
+              placeholderTextColor="#aaa"
+            />
+
+            {selectedMembers.length > 0 && (
+              <View style={styles.selectedWrap}>
+                {selectedMembers.map(m => (
+                  <TouchableOpacity key={m.uid} style={styles.chip} onPress={() => toggleMember(m)}>
+                    <Text style={styles.chipText}>{m.displayName || m.phoneNumber}</Text>
+                    <Ionicons name="close-circle" size={14} color="#fff" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            <TextInput
+              style={styles.input}
+              placeholder="Search members by name or number..."
+              value={memberQuery}
+              onChangeText={setMemberQuery}
+              placeholderTextColor="#aaa"
+            />
+
+            {searching && <ActivityIndicator color="#008751" style={{ marginVertical: 8 }} />}
+
+            <FlatList
+              data={searchResults}
+              keyExtractor={i => i.uid}
+              style={{ maxHeight: 180 }}
+              renderItem={({ item }) => {
+                const selected = !!selectedMembers.find(m => m.uid === item.uid);
+                return (
+                  <TouchableOpacity style={styles.resultRow} onPress={() => toggleMember(item)}>
+                    <View style={styles.resultAvatar}>
+                      <Text style={styles.resultAvatarText}>{(item.displayName || '?').charAt(0).toUpperCase()}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.resultName}>{item.displayName || 'User'}</Text>
+                      <Text style={styles.resultPhone}>{item.phoneNumber}</Text>
+                    </View>
+                    {selected && <Ionicons name="checkmark-circle" size={22} color="#008751" />}
+                  </TouchableOpacity>
+                );
+              }}
+            />
+
+            <TouchableOpacity
+              style={[styles.createBtn, creating && { opacity: 0.6 }]}
+              onPress={handleCreate}
+              disabled={creating}
+            >
+              {creating ? <ActivityIndicator color="#fff" /> : <Text style={styles.createBtnText}>Create Group</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#fff' },
+  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16 },
+  headerTitle: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+  avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1565c0', justifyContent: 'center', alignItems: 'center' },
+  chatInfo: { flex: 1 },
+  chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
+  chatName: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
+  chatTime: { fontSize: 11, color: '#888' },
+  chatPreview: { fontSize: 13, color: '#666' },
+  sep: { height: 1, backgroundColor: '#f0f0f0', marginLeft: 76 },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
+  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#333', marginTop: 16 },
+  emptyHint: { fontSize: 13, color: '#888', marginTop: 6 },
+  fab: { position: 'absolute', bottom: 24, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center', elevation: 6 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalBox: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '90%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
+  input: { borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 10, padding: 12, fontSize: 15, color: '#1a1a1a', marginBottom: 10 },
+  selectedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#008751', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, gap: 4 },
+  chipText: { color: '#fff', fontSize: 13 },
+  resultRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
+  resultAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  resultAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  resultName: { fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
+  resultPhone: { fontSize: 12, color: '#888' },
+  createBtn: { backgroundColor: '#008751', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 12 },
+  createBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+});

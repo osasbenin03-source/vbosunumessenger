@@ -1,6 +1,7 @@
 import { signInAnonymously, signOut as firebaseSignOut, updateProfile } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
+import { registerForPushNotifications } from './notificationService';
 
 export async function signIn(phoneNumber, displayName) {
   if (!phoneNumber?.trim()) throw new Error('Phone number is required');
@@ -24,6 +25,9 @@ export async function signIn(phoneNumber, displayName) {
 
   await setDoc(doc(db, 'users', user.uid), userData, { merge: true });
   await setDoc(doc(db, 'publicProfiles', user.uid), userData, { merge: true });
+
+  // Register for push notifications in background
+  registerForPushNotifications(user.uid).catch(() => {});
 
   return user;
 }

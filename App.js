@@ -1,31 +1,67 @@
 import 'react-native-gesture-handler';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Alert } from 'react-native';
 import AppNavigator from './src/navigation/AppNavigator';
-import { listenForIncomingCalls } from './src/services/callService';
+import { listenForIncomingCalls, declineCall } from './src/services/callService';
 import { getAuth } from 'firebase/auth';
+import { LanguageProvider } from './src/i18n/LanguageContext';
 
 export default function App() {
+  const navigationRef = useRef(null);
+
   useEffect(() => {
     const auth = getAuth();
-    const unsub = auth.onAuthStateChanged(user => {
+    let callUnsub = null;
+
+    const authUnsub = auth.onAuthStateChanged(user => {
+      if (callUnsub) { callUnsub(); callUnsub = null; }
       if (user) {
-        // Listen for incoming calls
-        const callUnsub = listenForIncomingCalls(user.uid, call => {
-          // TODO: show incoming call notification
+        callUnsub = listenForIncomingCalls(user.uid, call => {
           console.log('[App] Incoming call:', call.callId);
+          Alert.alert(
+            'Incoming Call',
+            `${call.callerName || 'Someone'} is calling you`,
+            [
+              {
+                text: 'Decline',
+                style: 'destructive',
+                onPress: () => declineCall(call.callId).catch(() => {}),
+              },
+              {
+                text: 'Accept',
+                onPress: () => {
+                  if (navigationRef.current) {
+                    navigationRef.current.navigate('Call', {
+                      callId: call.callId,
+                      callType: call.callType || 'voice',
+                      callerId: call.callerId,
+                      calleeId: call.calleeId,
+                      callerName: call.callerName || 'Unknown',
+                      isCallee: true,
+                    });
+                  }
+                },
+              },
+            ],
+            { cancelable: false }
+          );
         });
-        return callUnsub;
       }
     });
-    return unsub;
+
+    return () => {
+      authUnsub();
+      if (callUnsub) callUnsub();
+    };
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <AppNavigator />
-    </GestureHandlerRootView>
+    <LanguageProvider>
+      <GestureHandlerRootView style={styles.root}>
+        <AppNavigator navigationRef={navigationRef} />
+      </GestureHandlerRootView>
+    </LanguageProvider>
   );
 }
 
