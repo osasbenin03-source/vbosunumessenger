@@ -25,7 +25,7 @@ export default function ContactsScreen({ navigation }) {
     setKeyboardType(isNum ? 'phone-pad' : 'default');
 
     clearTimeout(debounceRef.current);
-    if (text.trim().length < 2) {
+    if (text.trim().length < 1) {
       setResults([]);
       return;
     }
@@ -39,7 +39,7 @@ export default function ContactsScreen({ navigation }) {
       } finally {
         setLoading(false);
       }
-    }, 400);
+    }, 300);
   }
 
   async function handlePress(contact) {
