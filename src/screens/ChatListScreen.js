@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { listenChatList } from '../services/messagingService';
+import { listenChatList, markAsDelivered, getParticipantNames } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { formatDistanceToNow } from 'date-fns';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -17,12 +17,51 @@ export default function ChatListScreen({ navigation }) {
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const searchRef = useRef(null);
+  const [nameCache, setNameCache] = useState({});
+  const nameCacheRef = useRef({});
+  const deliveredRef = useRef({});
 
   useEffect(() => {
     if (!user?.uid) return;
-    const unsub = listenChatList(user.uid, setChats);
+    const unsub = listenChatList(user.uid, list => {
+      setChats(list);
+      // Delivery: mark incoming messages as delivered once the receiver's app sees them
+      (list || []).forEach(chat => {
+        const last = chat.lastMessage;
+        if (!last || last.senderId === user.uid) return;
+        const ts = last.createdAt?.seconds || 0;
+        if ((deliveredRef.current[chat.id] || 0) >= ts) return;
+        deliveredRef.current[chat.id] = ts;
+        markAsDelivered(chat.id, user.uid).catch(() => {});
+      });
+    });
     return unsub;
   }, [user?.uid]);
+
+  // Resolve display names from publicProfiles/{uid} for the other participant of each chat
+  useEffect(() => {
+    const missing = new Set();
+    (chats || []).forEach(chat => {
+      if (chat.isGroup) return;
+      const otherId = (chat.participants || []).find(id => id !== user?.uid);
+      if (otherId && !nameCacheRef.current[otherId]) missing.add(otherId);
+    });
+    if (missing.size === 0) return;
+    (async () => {
+      const updates = {};
+      for (const uid of missing) {
+        nameCacheRef.current[uid] = true; // in-flight marker
+        try {
+          const names = await getParticipantNames([uid]);
+          updates[uid] = names[uid] || 'Unknown';
+        } catch (_) {
+          updates[uid] = 'Unknown';
+        }
+      }
+      Object.assign(nameCacheRef.current, updates);
+      setNameCache({ ...nameCacheRef.current });
+    })();
+  }, [chats, user?.uid]);
 
   const filtered = search.trim()
     ? chats.filter(c => {
@@ -33,10 +72,14 @@ export default function ChatListScreen({ navigation }) {
       })
     : chats;
 
+  function getOtherId(chat) {
+    return (chat.participants || []).find(id => id !== user?.uid);
+  }
+
   function getOtherName(chat) {
     if (chat.isGroup) return chat.groupName || 'Group';
-    const otherId = (chat.participants || []).find(id => id !== user?.uid);
-    return chat.participantNames?.[otherId] || otherId || 'Unknown';
+    const otherId = getOtherId(chat);
+    return nameCache[otherId] || chat.participantNames?.[otherId] || otherId || 'Unknown';
   }
 
   function formatTime(ts) {
@@ -97,7 +140,8 @@ export default function ChatListScreen({ navigation }) {
                 const screen = item.isGroup ? 'GroupChat' : 'Chat';
                 navigation.navigate(screen, {
                   chatId: item.id,
-                  chatName: name,
+                  chatName: getOtherName(item),
+                  contactUid: getOtherId(item),
                   hasUnread: unread > 0,
                 });
               }}

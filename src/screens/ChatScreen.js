@@ -127,8 +127,25 @@ export default function ChatScreen({ navigation, route }) {
     }
   }
 
+  // ✓ sent, ✓✓ grey delivered, ✓✓ blue read
+  function getTicks(msg) {
+    const myUid = user?.uid;
+    const readBy = msg.readBy || [];
+    const deliveredTo = msg.deliveredTo || [];
+    const otherRead = readBy.some(u => u !== myUid);
+    const otherDelivered = deliveredTo.some(u => u !== myUid);
+    if (otherRead) {
+      return { text: '\u2713\u2713', color: '#4fc3f7' };
+    }
+    if (otherDelivered) {
+      return { text: '\u2713\u2713', color: 'rgba(255,255,255,0.85)' };
+    }
+    return { text: '\u2713', color: 'rgba(255,255,255,0.6)' };
+  }
+
   function renderMessage({ item }) {
     const isMine = item.senderId === user?.uid;
+    const ticks = isMine ? getTicks(item) : null;
     return (
       <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
@@ -155,9 +172,14 @@ export default function ChatScreen({ navigation, route }) {
           {(item.type === 'text' || (!item.type)) && item.text ? (
             <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.text}</Text>
           ) : null}
-          <Text style={[styles.msgTime, isMine && { color: 'rgba(255,255,255,0.7)' }]}>
-            {item.createdAt?.seconds ? new Date(item.createdAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-          </Text>
+          <View style={styles.msgMetaRow}>
+            <Text style={[styles.msgTime, isMine && { color: 'rgba(255,255,255,0.7)' }]}>
+              {item.createdAt?.seconds ? new Date(item.createdAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+            </Text>
+            {isMine && (
+              <Text style={[styles.ticks, { color: ticks.color }]}>{ticks.text}</Text>
+            )}
+          </View>
         </View>
       </View>
     );
@@ -255,7 +277,9 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: '#008751', borderBottomRightRadius: 2 },
   bubbleOther: { backgroundColor: '#fff', borderBottomLeftRadius: 2, elevation: 1 },
   msgText: { fontSize: 15, color: '#1a1a1a', lineHeight: 20 },
-  msgTime: { fontSize: 10, color: '#888', marginTop: 3, alignSelf: 'flex-end' },
+  msgTime: { fontSize: 10, color: '#888', marginTop: 3 },
+  msgMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 3 },
+  ticks: { fontSize: 12, fontWeight: '700', letterSpacing: -1 },
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   audioDur: { fontSize: 14, color: '#333' },

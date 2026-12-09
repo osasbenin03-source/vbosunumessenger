@@ -1,7 +1,7 @@
 import {
   collection, doc, addDoc, getDoc, getDocs,
   query, where, orderBy, limit, onSnapshot,
-  serverTimestamp, updateDoc, writeBatch, setDoc,
+  serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { sendPushNotification } from './notificationService';
@@ -26,6 +26,19 @@ export async function createGroup(name, memberUids, creatorUid) {
     createdAt: serverTimestamp(),
   });
   return chatRef.id;
+}
+
+// Look up display names for a list of uids from publicProfiles/{uid}.
+// Returns a map { uid: displayName }. Callers should cache the result.
+export async function getParticipantNames(uids) {
+  const names = {};
+  await Promise.all((uids || []).map(async uid => {
+    try {
+      const snap = await getDoc(doc(db, 'publicProfiles', uid));
+      if (snap.exists()) names[uid] = snap.data().displayName || 'Unknown';
+    } catch (_) {}
+  }));
+  return names;
 }
 
 export async function getOrCreateChat(uid1, uid2) {
@@ -142,11 +155,56 @@ export function listenChatList(uid, callback) {
   });
 }
 
+// Add uid to deliveredTo on all messages sent by the other participant.
+// Called when the receiver's app syncs the chat (chat list listener fires),
+// so the sender sees a double grey tick before the chat is opened.
+export async function markAsDelivered(chatId, uid) {
+  try {
+    const q = query(
+      collection(db, 'chats', chatId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const batch = writeBatch(db);
+    let count = 0;
+    snap.forEach(d => {
+      const data = d.data();
+      if (data.senderId !== uid && !(data.deliveredTo || []).includes(uid)) {
+        batch.update(d.ref, { deliveredTo: arrayUnion(uid) });
+        count++;
+      }
+    });
+    if (count > 0) await batch.commit();
+  } catch (_) {}
+}
+
 export async function markAsRead(chatId, uid) {
   try {
+    // Reset unread count on the chat
     await updateDoc(doc(db, 'chats', chatId), {
       [`unreadCounts.${uid}`]: 0,
     });
+    // Batch-update individual messages the user hasn't read yet
+    const q = query(
+      collection(db, 'chats', chatId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const batch = writeBatch(db);
+    let count = 0;
+    snap.forEach(d => {
+      const data = d.data();
+      if (data.senderId !== uid && !(data.readBy || []).includes(uid)) {
+        batch.update(d.ref, {
+          readBy: arrayUnion(uid),
+          deliveredTo: arrayUnion(uid),
+        });
+        count++;
+      }
+    });
+    if (count > 0) await batch.commit();
   } catch (_) {}
 }
 

@@ -1,4 +1,4 @@
-import { collection, query, where, getDocs, orderBy, startAt, endAt } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 import * as ExpoContacts from 'expo-contacts';
 import { parsePhoneNumber } from 'libphonenumber-js';
 import { db } from '../config/firebase';
@@ -21,10 +21,39 @@ export function normalizePhone(raw) {
   }
 }
 
+// Build a phoneNumber -> saved contact name map from the device phone book.
+// Cached after the first successful read.
+let phonebookMapPromise = null;
+async function getPhonebookMap() {
+  if (phonebookMapPromise) return phonebookMapPromise;
+  phonebookMapPromise = (async () => {
+    try {
+      const { status } = await ExpoContacts.getPermissionsAsync();
+      if (status !== 'granted') return {};
+      const { data } = await ExpoContacts.getContactsAsync({
+        fields: [ExpoContacts.Fields.Name, ExpoContacts.Fields.PhoneNumbers],
+      });
+      const map = {};
+      for (const contact of data || []) {
+        if (!contact.name) continue;
+        for (const pn of contact.phoneNumbers || []) {
+          const normalized = normalizePhone(pn.number);
+          if (normalized) map[normalized] = contact.name;
+        }
+      }
+      return map;
+    } catch (_) {
+      return {};
+    }
+  })();
+  return phonebookMapPromise;
+}
+
 // Search ALL registered users by number - no phone book required
 export async function searchByNumber(input, currentUid) {
   const normalized = normalizePhone(input);
   const results = new Map();
+  const phonebook = await getPhonebookMap();
 
   // Exact match
   if (normalized) {
@@ -39,7 +68,7 @@ export async function searchByNumber(input, currentUid) {
   const digits = input.replace(/\D/g, '');
   if (digits.length >= 7) {
     const last9 = digits.slice(-9);
-    const all = await getDocs(collection(db, 'publicProfiles'));
+    const all = await getDocs(query(collection(db, 'publicProfiles'), limit(100)));
     all.forEach(d => {
       if (d.id !== currentUid && !results.has(d.id)) {
         const phone = d.data().phoneNumber || '';
@@ -50,59 +79,45 @@ export async function searchByNumber(input, currentUid) {
     });
   }
 
+  // Attach phone book names where the contact is saved
+  for (const r of results.values()) {
+    if (r.phoneNumber && phonebook[r.phoneNumber]) {
+      r.contactName = phonebook[r.phoneNumber];
+    }
+  }
+
   return [...results.values()];
 }
 
-// Search ALL registered users by display name
+// Search ALL registered users by display name (client-side filter,
+// no Firestore composite index required) plus phone book names.
 export async function searchByName(name, currentUid) {
   if (!name?.trim()) return [];
   const lower = name.trim().toLowerCase();
   const results = new Map();
 
-  // Firebase prefix search
-  const q = query(
-    collection(db, 'publicProfiles'),
-    orderBy('displayName'),
-    startAt(name.trim()),
-    endAt(name.trim() + '\uf8ff')
-  );
-  const snap = await getDocs(q);
+  // Fetch registered users and filter client-side
+  const snap = await getDocs(query(collection(db, 'publicProfiles'), limit(100)));
+  const phonebook = await getPhonebookMap();
+
   snap.forEach(d => {
-    if (d.id !== currentUid) results.set(d.id, { uid: d.id, ...d.data() });
+    if (d.id === currentUid) return;
+    const data = d.data();
+    const displayName = (data.displayName || '').toLowerCase();
+    const phone = data.phoneNumber || '';
+    const savedName = phonebook[phone] || '';
+    // Match against the app display name OR the phone book name
+    if (displayName.includes(lower) || savedName.toLowerCase().includes(lower)) {
+      results.set(d.id, {
+        uid: d.id,
+        ...data,
+        contactName: savedName || undefined,
+      });
+    }
   });
 
-  // Also check phone book - if user has a contact with this name, find their number in Firebase
-  try {
-    const { status } = await ExpoContacts.getPermissionsAsync();
-    if (status === 'granted') {
-      const { data } = await ExpoContacts.getContactsAsync({
-        fields: [ExpoContacts.Fields.Name, ExpoContacts.Fields.PhoneNumbers],
-      });
-      const matchingContacts = data.filter(c =>
-        c.name?.toLowerCase().includes(lower)
-      );
-      for (const contact of matchingContacts) {
-        for (const pn of contact.phoneNumbers || []) {
-          const normalized = normalizePhone(pn.number);
-          if (normalized) {
-            const q2 = query(collection(db, 'publicProfiles'), where('phoneNumber', '==', normalized));
-            const snap2 = await getDocs(q2);
-            snap2.forEach(d => {
-              if (d.id !== currentUid && !results.has(d.id)) {
-                // Use the contact's saved name, not the app display name
-                results.set(d.id, {
-                  uid: d.id,
-                  ...d.data(),
-                  displayName: contact.name || d.data().displayName,
-                  contactName: contact.name,
-                });
-              }
-            });
-          }
-        }
-      }
-    }
-  } catch (_) {}
+  // Phone book contacts whose name matches but are not registered yet are not
+  // searchable here (no chat possible until they register).
 
   return [...results.values()];
 }
