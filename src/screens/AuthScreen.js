@@ -242,7 +242,7 @@ export default function AuthScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#fff' },
   header: { backgroundColor: '#008751', paddingTop: 60, paddingBottom: 24, alignItems: 'center' },
-  logo: { width: 70, height: 70, marginBottom: 10 },
+  logo: { width: 120, height: 120, marginBottom: 10, resizeMode: 'contain' },
   appName: { fontSize: 22, fontWeight: 'bold', color: '#fff' },
   tagline: { fontSize: 12, color: 'rgba(255,255,255,0.8)', fontStyle: 'italic' },
   form: { padding: 24 },
