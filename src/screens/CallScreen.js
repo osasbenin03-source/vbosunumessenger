@@ -7,12 +7,20 @@ import { useAuth } from '../hooks/useAuth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
+let RTCView = null;
+try {
+  RTCView = require('react-native-webrtc').RTCView || null;
+} catch (_) {
+  RTCView = null;
+}
+
 export default function CallScreen({ navigation, route }) {
   const { callId, callType, callerId, calleeId, callerName, isCallee } = route.params || {};
   const { user } = useAuth();
   const [connected, setConnected] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [callError, setCallError] = useState(null);
@@ -67,6 +75,14 @@ export default function CallScreen({ navigation, route }) {
     return () => clearInterval(timerRef.current);
   }, [connected]);
 
+  useEffect(() => {
+    Audio.setAudioModeAsync({
+      allowsRecordingIOS: false,
+      playsInSilentModeIOS: true,
+      playThroughEarpieceAndroid: !speaker,
+    }).catch(() => {});
+  }, [speaker]);
+
   function cleanup() {
     clearInterval(timerRef.current);
     cleanupCall();
@@ -74,39 +90,72 @@ export default function CallScreen({ navigation, route }) {
 
   async function handleEnd() {
     cleanup();
-    await endCall(callId);
+    if (isCallee && !connected) {
+      await declineCall(callId);
+    } else {
+      await endCall(callId);
+    }
     navigation.goBack();
+  }
+
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    if (localStream) {
+      localStream.getAudioTracks().forEach(t => { t.enabled = !next; });
+    }
   }
 
   function formatTime(s) {
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   }
 
+  const isVideo = callType === 'video';
+  const remoteStreamURL = remoteStream?.toURL?.() || remoteStream?.id;
+  const localStreamURL = localStream?.toURL?.() || localStream?.id;
+
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#1a2a1a" />
 
-      {callType === 'video' && (
-        <View style={styles.videoPlaceholder}>
-          <Text style={styles.videoText}>Video call requires native build</Text>
+      {isVideo && RTCView && remoteStreamURL ? (
+        <>
+          <RTCView
+            streamURL={remoteStreamURL}
+            style={styles.remoteVideo}
+            objectFit="cover"
+          />
+          {localStreamURL && (
+            <RTCView
+              streamURL={localStreamURL}
+              style={styles.localVideo}
+              objectFit="cover"
+              zOrder={1}
+            />
+          )}
+        </>
+      ) : (
+        <View style={styles.info}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{(callerName || 'U').charAt(0).toUpperCase()}</Text>
+          </View>
+          <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
+          <Text style={styles.status}>
+            {callError ? '⚠️ Connection failed' : connected ? formatTime(seconds) : isCallee ? 'Incoming...' : 'Calling...'}
+          </Text>
+          <Text style={styles.callType}>{isVideo ? 'Video Call' : 'Voice Call'}</Text>
         </View>
       )}
 
-      <View style={styles.info}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{(callerName || 'U').charAt(0).toUpperCase()}</Text>
-        </View>
-        <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
-        <Text style={styles.status}>
-          {callError ? '⚠️ Connection failed' : connected ? formatTime(seconds) : isCallee ? 'Incoming...' : 'Calling...'}
-        </Text>
-        <Text style={styles.callType}>{callType === 'video' ? 'Video Call' : 'Voice Call'}</Text>
-      </View>
+      {/* Hidden 1x1 RTCView: required on Android for remote audio routing on voice calls */}
+      {!isVideo && RTCView && remoteStreamURL ? (
+        <RTCView streamURL={remoteStreamURL} style={styles.hiddenAudio} />
+      ) : null}
 
-      <View style={styles.controls}>
+      <View style={[styles.controls, isVideo && styles.controlsVideo]}>
         <TouchableOpacity
           style={[styles.ctrlBtn, muted && styles.ctrlBtnActive]}
-          onPress={() => setMuted(!muted)}
+          onPress={toggleMute}
         >
           <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={24} color="#fff" />
           <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
@@ -116,14 +165,14 @@ export default function CallScreen({ navigation, route }) {
           <Ionicons name="call" size={28} color="#fff" />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.ctrlBtn} onPress={async () => {
-          try {
-            await Audio.setAudioModeAsync({ playThroughEarpieceAndroid: false });
-          } catch (_) {}
-        }}>
-          <Ionicons name="volume-high-outline" size={24} color="#fff" />
+        <TouchableOpacity
+          style={[styles.ctrlBtn, speaker && styles.ctrlBtnActive]}
+          onPress={() => setSpeaker(!speaker)}
+        >
+          <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={24} color="#fff" />
           <Text style={styles.ctrlLabel}>Speaker</Text>
         </TouchableOpacity>
+
       </View>
     </View>
   );
@@ -131,15 +180,20 @@ export default function CallScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#1a2a1a', justifyContent: 'space-between' },
-  videoPlaceholder: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
-  videoText: { color: 'rgba(255,255,255,0.5)', fontSize: 14 },
   info: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingTop: 60 },
   avatar: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#fff', fontSize: 40, fontWeight: 'bold' },
   name: { color: '#fff', fontSize: 26, fontWeight: 'bold', textAlign: 'center' },
   status: { color: 'rgba(255,255,255,0.7)', fontSize: 16 },
   callType: { color: 'rgba(255,255,255,0.5)', fontSize: 13 },
+  remoteVideo: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
+  localVideo: {
+    position: 'absolute', top: 60, right: 16,
+    width: 110, height: 160, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000',
+  },
+  hiddenAudio: { width: 1, height: 1, position: 'absolute', top: 0, left: 0 },
   controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingBottom: 60, gap: 24 },
+  controlsVideo: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   ctrlBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
   ctrlBtnActive: { backgroundColor: 'rgba(255,255,255,0.35)' },
   ctrlLabel: { color: '#fff', fontSize: 10, marginTop: 4 },

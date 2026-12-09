@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import {
   collection, doc, setDoc, updateDoc, addDoc,
   onSnapshot, serverTimestamp, getDoc,
@@ -117,6 +116,15 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
   callbacks.onLocalStream?.(stream);
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
+  // Buffer candidates until remote description is set
+  const pendingCandidates = [];
+  let remoteDescSet = false;
+
+  // Set onicecandidate BEFORE createOffer so no candidates are lost
+  pc.onicecandidate = e => {
+    if (e.candidate) writeCandidate(callId, callerId, e.candidate);
+  };
+
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
 
@@ -128,17 +136,35 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
     createdAt: serverTimestamp(),
   });
 
-  pc.onicecandidate = e => {
-    if (e.candidate) writeCandidate(callId, callerId, e.candidate);
-  };
-
-  candUnsub = listenForCandidates(callId, callerId, pc);
+  // Listen for remote candidates — buffer them until answer arrives
+  candUnsub = onSnapshot(collection(db, 'calls', callId, 'candidates'), snap => {
+    snap.docChanges().forEach(ch => {
+      if (ch.type === 'added') {
+        const d = ch.doc.data();
+        if (d.from !== callerId && d.candidate) {
+          if (remoteDescSet && pc) {
+            pc.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
+          } else {
+            pendingCandidates.push(d.candidate);
+          }
+        }
+      }
+    });
+  });
 
   callUnsub = onSnapshot(doc(db, 'calls', callId), async snap => {
     const data = snap.data();
     if (!data) return;
     if (data.answer && pc && pc.signalingState === 'have-local-offer') {
-      await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+        remoteDescSet = true;
+        // Apply buffered candidates now that remote description is set
+        for (const c of pendingCandidates) {
+          pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        }
+        pendingCandidates.length = 0;
+      } catch (_) {}
     }
     if (['ended', 'declined', 'missed'].includes(data.status)) {
       callbacks.onStateChange?.(data.status);
@@ -170,13 +196,14 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
   callbacks.onLocalStream?.(stream);
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
-  await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
-  const answer = await pc.createAnswer();
-  await pc.setLocalDescription(answer);
-
+  // Set onicecandidate BEFORE setRemoteDescription/createAnswer so no candidates are lost
   pc.onicecandidate = e => {
     if (e.candidate) writeCandidate(callId, calleeId, e.candidate);
   };
+
+  await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
 
   await updateDoc(doc(db, 'calls', callId), {
     answer: { type: answer.type, sdp: answer.sdp },
@@ -184,6 +211,7 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
     answeredAt: serverTimestamp(),
   });
 
+  // Now safe to apply remote candidates — remote description already set
   candUnsub = listenForCandidates(callId, calleeId, pc);
 
   callUnsub = onSnapshot(doc(db, 'calls', callId), snap => {
