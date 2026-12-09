@@ -1,18 +1,59 @@
+import { Platform } from 'react-native';
 import {
   collection, doc, setDoc, updateDoc, addDoc,
   onSnapshot, serverTimestamp, getDoc,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
-const ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  {
-    urls: ['turn:openrelay.metered.live:80', 'turn:openrelay.metered.live:443', 'turns:openrelay.metered.live:443?transport=tcp'],
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-];
+// react-native-webrtc only exists on native platforms. On web, fall back to
+// the browser globals (if any) so the module still loads during web export.
+let WebRTC = {};
+try {
+  WebRTC = require('react-native-webrtc') || {};
+} catch (_) {
+  WebRTC = {};
+}
+
+const RTCPeerConnection = WebRTC.RTCPeerConnection
+  || (typeof window !== 'undefined' && window.RTCPeerConnection);
+const RTCSessionDescription = WebRTC.RTCSessionDescription
+  || (typeof window !== 'undefined' && window.RTCSessionDescription);
+const RTCIceCandidate = WebRTC.RTCIceCandidate
+  || (typeof window !== 'undefined' && window.RTCIceCandidate);
+const mediaDevices = WebRTC.mediaDevices
+  || (typeof navigator !== 'undefined' && navigator.mediaDevices);
+
+const METERED_TURN_URL = 'https://9jamessenger.metered.live/api/v1/turn/credentials?apiKey=vsl842MrogMnE-JPF1jQsluy6WaZtioEG6sAyTvC5yMYiPaP';
+
+let meteredIceServers = null;
+
+async function getIceServers() {
+  if (!meteredIceServers) {
+    const servers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      {
+        urls: [
+          'turn:openrelay.metered.live:80',
+          'turn:openrelay.metered.live:443',
+          'turns:openrelay.metered.live:443?transport=tcp',
+        ],
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+    ];
+    try {
+      const res = await fetch(METERED_TURN_URL);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.iceServers)) {
+          servers.push(...data.iceServers);
+        }
+      }
+    } catch (_) {}
+    meteredIceServers = servers;
+  }
+  return meteredIceServers;
+}
 
 let pc = null;
 let localStream = null;
@@ -21,20 +62,60 @@ let callUnsub = null;
 let candUnsub = null;
 let missedTimer = null;
 
-export async function startCall(callId, callerId, callerName, calleeId, callType, callbacks = {}) {
-  pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+function serializeCandidate(c) {
+  return {
+    candidate: c.candidate || '',
+    sdpMid: c.sdpMid || '',
+    sdpMLineIndex: c.sdpMLineIndex ?? 0,
+    usernameFragment: c.usernameFragment || null,
+  };
+}
 
-  localStream = await mediaDevices.getUserMedia({
+function writeCandidate(callId, uid, candidate) {
+  addDoc(collection(db, 'calls', callId, 'candidates'), {
+    from: uid,
+    candidate: serializeCandidate(candidate),
+  }).catch(() => {});
+}
+
+function listenForCandidates(callId, uid, peer) {
+  return onSnapshot(collection(db, 'calls', callId, 'candidates'), snap => {
+    snap.docChanges().forEach(ch => {
+      if (ch.type === 'added') {
+        const d = ch.doc.data();
+        if (d.from !== uid && d.candidate) {
+          peer.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
+        }
+      }
+    });
+  });
+}
+
+async function createPeer(callbacks) {
+  const iceServers = await getIceServers();
+  const peer = new RTCPeerConnection({ iceServers });
+  peer.ontrack = e => {
+    remoteStream = e.streams[0] || e.stream;
+    callbacks.onRemoteStream?.(remoteStream);
+  };
+  return peer;
+}
+
+async function acquireLocalStream(callType) {
+  const stream = await mediaDevices.getUserMedia({
     audio: true,
     video: callType === 'video' ? { facingMode: 'user' } : false,
   });
-  callbacks.onLocalStream?.(localStream);
-  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  localStream = stream;
+  return stream;
+}
 
-  pc.ontrack = e => {
-    remoteStream = e.streams[0];
-    callbacks.onRemoteStream?.(remoteStream);
-  };
+export async function startCall(callId, callerId, callerName, calleeId, callType, callbacks = {}) {
+  pc = await createPeer(callbacks);
+
+  const stream = await acquireLocalStream(callType);
+  callbacks.onLocalStream?.(stream);
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
@@ -47,44 +128,21 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
     createdAt: serverTimestamp(),
   });
 
-  let callDocReady = false;
-  const pending = [];
-
-  const writeCand = c => addDoc(collection(db, 'calls', callId, 'candidates'), {
-    from: callerId,
-    candidate: { candidate: c.candidate || '', sdpMid: c.sdpMid || '', sdpMLineIndex: c.sdpMLineIndex ?? 0, usernameFragment: c.usernameFragment || null },
-  }).catch(() => {});
-
   pc.onicecandidate = e => {
-    if (e.candidate) {
-      if (callDocReady) writeCand(e.candidate);
-      else pending.push(e.candidate);
-    }
+    if (e.candidate) writeCandidate(callId, callerId, e.candidate);
   };
 
-  callDocReady = true;
-  pending.forEach(writeCand);
+  candUnsub = listenForCandidates(callId, callerId, pc);
 
   callUnsub = onSnapshot(doc(db, 'calls', callId), async snap => {
     const data = snap.data();
     if (!data) return;
-    if (data.answer && pc.signalingState === 'have-local-offer') {
+    if (data.answer && pc && pc.signalingState === 'have-local-offer') {
       await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
     }
     if (['ended', 'declined', 'missed'].includes(data.status)) {
       callbacks.onStateChange?.(data.status);
     }
-  });
-
-  candUnsub = onSnapshot(collection(db, 'calls', callId, 'candidates'), snap => {
-    snap.docChanges().forEach(ch => {
-      if (ch.type === 'added') {
-        const d = ch.doc.data();
-        if (d.from !== callerId) {
-          pc.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
-        }
-      }
-    });
   });
 
   missedTimer = setTimeout(async () => {
@@ -100,35 +158,24 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
 }
 
 export async function answerCall(callId, calleeId, callbacks = {}) {
+  clearTimeout(missedTimer);
+
   const callSnap = await getDoc(doc(db, 'calls', callId));
   const callData = callSnap.data();
   if (!callData?.offer) throw new Error('Call offer not found');
 
-  pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  pc = await createPeer(callbacks);
 
-  localStream = await mediaDevices.getUserMedia({
-    audio: true,
-    video: callData.callType === 'video' ? { facingMode: 'user' } : false,
-  });
-  callbacks.onLocalStream?.(localStream);
-  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-
-  pc.ontrack = e => {
-    remoteStream = e.streams[0];
-    callbacks.onRemoteStream?.(remoteStream);
-  };
+  const stream = await acquireLocalStream(callData.callType);
+  callbacks.onLocalStream?.(stream);
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
   await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
 
   pc.onicecandidate = e => {
-    if (e.candidate) {
-      addDoc(collection(db, 'calls', callId, 'candidates'), {
-        from: calleeId,
-        candidate: { candidate: e.candidate.candidate || '', sdpMid: e.candidate.sdpMid || '', sdpMLineIndex: e.candidate.sdpMLineIndex ?? 0, usernameFragment: e.candidate.usernameFragment || null },
-      }).catch(() => {});
-    }
+    if (e.candidate) writeCandidate(callId, calleeId, e.candidate);
   };
 
   await updateDoc(doc(db, 'calls', callId), {
@@ -137,16 +184,7 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
     answeredAt: serverTimestamp(),
   });
 
-  candUnsub = onSnapshot(collection(db, 'calls', callId, 'candidates'), snap => {
-    snap.docChanges().forEach(ch => {
-      if (ch.type === 'added') {
-        const d = ch.doc.data();
-        if (d.from !== calleeId) {
-          pc.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
-        }
-      }
-    });
-  });
+  candUnsub = listenForCandidates(callId, calleeId, pc);
 
   callUnsub = onSnapshot(doc(db, 'calls', callId), snap => {
     const data = snap.data();
@@ -157,6 +195,7 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
 }
 
 export async function declineCall(callId) {
+  cleanupCall();
   try { await updateDoc(doc(db, 'calls', callId), { status: 'declined', endedAt: serverTimestamp() }); } catch (_) {}
 }
 
@@ -186,3 +225,4 @@ export function listenForIncomingCalls(uid, callback) {
     });
   }, () => {});
 }
+
