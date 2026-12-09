@@ -1,0 +1,142 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View, Text, FlatList, TouchableOpacity, StyleSheet,
+  TextInput, StatusBar, Keyboard,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { listenChatList } from '../services/messagingService';
+import { getOrCreateChat } from '../services/messagingService';
+import { useAuth } from '../hooks/useAuth';
+import { formatDistanceToNow } from 'date-fns';
+
+export default function ChatListScreen({ navigation }) {
+  const { user } = useAuth();
+  const [chats, setChats] = useState([]);
+  const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
+  const searchRef = useRef(null);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsub = listenChatList(user.uid, setChats);
+    return unsub;
+  }, [user?.uid]);
+
+  const filtered = search.trim()
+    ? chats.filter(c => {
+        const other = getOtherName(c);
+        const msg = c.lastMessage?.text || '';
+        const q = search.toLowerCase();
+        return other.toLowerCase().includes(q) || msg.toLowerCase().includes(q);
+      })
+    : chats;
+
+  function getOtherName(chat) {
+    const otherId = (chat.participants || []).find(id => id !== user?.uid);
+    return chat.participantNames?.[otherId] || otherId || 'Unknown';
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    try {
+      const date = ts.seconds ? new Date(ts.seconds * 1000) : new Date(ts);
+      return formatDistanceToNow(date, { addSuffix: false });
+    } catch (_) { return ''; }
+  }
+
+  return (
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" backgroundColor="#005c38" />
+      <LinearGradient colors={['#008751', '#005c38']} style={styles.header}>
+        <View style={styles.headerLeft}>
+          <Text style={styles.appName}>HowFar Messenger</Text>
+          <Text style={styles.tagline}>by Obosa</Text>
+        </View>
+        <TouchableOpacity onPress={() => { setSearching(true); setTimeout(() => searchRef.current?.focus(), 100); }}>
+          <Ionicons name="search" size={22} color="#fff" />
+        </TouchableOpacity>
+      </LinearGradient>
+
+      {searching && (
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={18} color="#888" style={{ marginRight: 8 }} />
+          <TextInput
+            ref={searchRef}
+            style={styles.searchInput}
+            placeholder="Search chats..."
+            value={search}
+            onChangeText={setSearch}
+            placeholderTextColor="#aaa"
+            autoFocus
+          />
+          <TouchableOpacity onPress={() => { setSearch(''); setSearching(false); Keyboard.dismiss(); }}>
+            <Ionicons name="close" size={20} color="#888" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <FlatList
+        data={filtered}
+        keyExtractor={i => i.id}
+        renderItem={({ item }) => {
+          const name = getOtherName(item);
+          const preview = item.lastMessage?.text || '';
+          const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
+          return (
+            <TouchableOpacity
+              style={styles.chatItem}
+              onPress={() => navigation.navigate('Chat', { chatId: item.id, chatName: name })}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+              </View>
+              <View style={styles.chatInfo}>
+                <View style={styles.chatTop}>
+                  <Text style={styles.chatName} numberOfLines={1}>{name}</Text>
+                  <Text style={styles.chatTime}>{time}</Text>
+                </View>
+                <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        }}
+        ItemSeparatorComponent={() => <View style={styles.sep} />}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Ionicons name="chatbubbles-outline" size={64} color="#ccc" />
+            <Text style={styles.emptyText}>No chats yet</Text>
+            <Text style={styles.emptyHint}>Tap + to start a conversation</Text>
+          </View>
+        }
+      />
+
+      <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('Contacts')}>
+        <Ionicons name="add" size={30} color="#fff" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#fff' },
+  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerLeft: {},
+  appName: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  tagline: { color: 'rgba(255,255,255,0.75)', fontSize: 11, fontStyle: 'italic' },
+  searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f0f0f0', margin: 10, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  searchInput: { flex: 1, fontSize: 15, color: '#1a1a1a' },
+  chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+  avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  avatarText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  chatInfo: { flex: 1 },
+  chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
+  chatName: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
+  chatTime: { fontSize: 11, color: '#888' },
+  chatPreview: { fontSize: 13, color: '#666' },
+  sep: { height: 1, backgroundColor: '#f0f0f0', marginLeft: 76 },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
+  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#333', marginTop: 16 },
+  emptyHint: { fontSize: 13, color: '#888', marginTop: 6 },
+  fab: { position: 'absolute', bottom: 24, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center', elevation: 6 },
+});

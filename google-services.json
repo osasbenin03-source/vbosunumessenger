@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "831386733039",
+    "firebase_url": "https://ja-messenger-a4d4b-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "ja-messenger-a4d4b",
+    "storage_bucket": "ja-messenger-a4d4b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:831386733039:android:66a79c99cf0fd77d8d8e1a",
+        "android_client_info": {
+          "package_name": "com.obosa.vbosunum"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
