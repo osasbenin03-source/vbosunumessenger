@@ -6,12 +6,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
+import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
 import { listenMessages, sendMessage, markAsRead } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
+
+const GOOGLE_MAPS_API_KEY = 'AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE';
 
 export default function ChatScreen({ navigation, route }) {
   const { chatId, chatName, contactUid, hasUnread } = route.params || {};
@@ -28,13 +31,13 @@ export default function ChatScreen({ navigation, route }) {
 
   useEffect(() => {
     if (!chatId) return;
+    // Pass currentUid so listenMessages can mark messages delivered
     const unsub = listenMessages(chatId, msgs => {
       setMessages(msgs);
       markAsRead(chatId, user?.uid).catch(() => {});
       // Scroll to first unread on initial load
       if (hasUnread && !scrolledToUnread.current && msgs.length > 0) {
         scrolledToUnread.current = true;
-        // Find first message not read by this user
         const firstUnreadIdx = msgs.findIndex(m => !(m.readBy || []).includes(user?.uid));
         if (firstUnreadIdx > 0) {
           setTimeout(() => {
@@ -42,7 +45,7 @@ export default function ChatScreen({ navigation, route }) {
           }, 300);
         }
       }
-    });
+    }, user?.uid);
     return unsub;
   }, [chatId]);
 
@@ -95,12 +98,18 @@ export default function ChatScreen({ navigation, route }) {
   async function startRecording() {
     const { status } = await Audio.requestPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Permission needed', 'Allow microphone access');
-    await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-    const { recording: rec } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-    setRecording(rec);
-    setIsRecording(true);
-    setRecSeconds(0);
-    timerRef.current = setInterval(() => setRecSeconds(s => s + 1), 1000);
+    try {
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const { recording: rec } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      setRecording(rec);
+      setIsRecording(true);
+      setRecSeconds(0);
+      timerRef.current = setInterval(() => setRecSeconds(s => s + 1), 1000);
+    } catch (err) {
+      Alert.alert('Error', 'Could not start recording: ' + err.message);
+    }
   }
 
   async function stopRecording() {
@@ -109,50 +118,60 @@ export default function ChatScreen({ navigation, route }) {
     setIsRecording(false);
     const duration = recSeconds;
     setRecSeconds(0);
+    const rec = recording;
+    setRecording(null);
     try {
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
-      setRecording(null);
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
       await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
       if (uri && duration >= 1) {
+        // Verify the recorded file exists
+        const info = await FileSystem.getInfoAsync(uri);
+        if (!info.exists) throw new Error('Recording file not found');
         setUploading(true);
+        // Upload with explicit audio type (content-type: audio/m4a)
         const url = await uploadMedia(uri, 'audio', chatId);
-        await sendMessage(chatId, { senderId: user.uid, text: '', type: 'audio', mediaUrl: url, duration });
+        await sendMessage(chatId, { senderId: user.uid, text: '', type: 'voice', mediaUrl: url, duration });
       }
     } catch (err) {
-      Alert.alert('Error', 'Voice note failed');
+      Alert.alert('Error', 'Voice note failed: ' + err.message);
     } finally {
       setUploading(false);
-      setRecording(null);
     }
   }
 
-  // ✓ sent, ✓✓ grey delivered, ✓✓ blue read
+  // Tick display: single grey ✓ = sent, double grey ✓✓ = delivered, double blue ✓✓ = read
   function getTicks(msg) {
     const myUid = user?.uid;
     const readBy = msg.readBy || [];
     const deliveredTo = msg.deliveredTo || [];
+    // Check if anyone other than the sender has read it
     const otherRead = readBy.some(u => u !== myUid);
+    // Check if anyone other than the sender has received it
     const otherDelivered = deliveredTo.some(u => u !== myUid);
     if (otherRead) {
+      // Double blue ticks
       return { text: '\u2713\u2713', color: '#4fc3f7' };
     }
     if (otherDelivered) {
+      // Double grey ticks
       return { text: '\u2713\u2713', color: 'rgba(255,255,255,0.85)' };
     }
+    // Single grey tick (sent)
     return { text: '\u2713', color: 'rgba(255,255,255,0.6)' };
   }
 
   function renderMessage({ item }) {
     const isMine = item.senderId === user?.uid;
     const ticks = isMine ? getTicks(item) : null;
+
     return (
       <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
           {item.type === 'image' && item.mediaUrl && (
             <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
           )}
-          {item.type === 'audio' && (
+          {(item.type === 'audio' || item.type === 'voice') && (
             <TouchableOpacity style={styles.audioRow}>
               <Ionicons name="play-circle" size={32} color={isMine ? '#fff' : '#008751'} />
               <Text style={[styles.audioDur, isMine && { color: '#fff' }]}>
@@ -160,23 +179,42 @@ export default function ChatScreen({ navigation, route }) {
               </Text>
             </TouchableOpacity>
           )}
-          {item.type === 'location' && (
-            <TouchableOpacity onPress={() => Linking.openURL(`geo:${item.latitude},${item.longitude}?q=${item.latitude},${item.longitude}`)}>
+          {item.type === 'location' && item.latitude != null && item.longitude != null && (
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`https://maps.google.com/?q=${item.latitude},${item.longitude}`)}
+            >
+              <Image
+                source={{
+                  uri: `https://maps.googleapis.com/maps/api/staticmap?center=${item.latitude},${item.longitude}&zoom=15&size=200x150&markers=${item.latitude},${item.longitude}&key=${GOOGLE_MAPS_API_KEY}`,
+                }}
+                style={styles.mapImage}
+                resizeMode="cover"
+              />
               <View style={styles.locationRow}>
-                <Ionicons name="location" size={20} color={isMine ? '#fff' : '#008751'} />
-                <Text style={[styles.locationText, isMine && { color: '#fff' }]}>{item.address || `${item.latitude?.toFixed(4)}, ${item.longitude?.toFixed(4)}`}</Text>
+                <Ionicons name="location" size={16} color={isMine ? '#fff' : '#008751'} />
+                <Text style={[styles.locationText, isMine && { color: '#fff' }]} numberOfLines={1}>
+                  {item.address || `${item.latitude?.toFixed(4)}, ${item.longitude?.toFixed(4)}`}
+                </Text>
               </View>
-              <Text style={[styles.locationHint, isMine && { color: 'rgba(255,255,255,0.7)' }]}>Tap to view on map</Text>
+              <Text style={[styles.locationHint, isMine && { color: 'rgba(255,255,255,0.7)' }]}>
+                Tap to open in Maps
+              </Text>
             </TouchableOpacity>
           )}
-          {(item.type === 'text' || (!item.type)) && item.text ? (
+          {(item.type === 'text' || !item.type) && item.text ? (
+            <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.text}</Text>
+          ) : null}
+          {/* Show address text for location messages as well */}
+          {item.type === 'location' && !item.latitude && item.text ? (
             <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.text}</Text>
           ) : null}
           <View style={styles.msgMetaRow}>
             <Text style={[styles.msgTime, isMine && { color: 'rgba(255,255,255,0.7)' }]}>
-              {item.createdAt?.seconds ? new Date(item.createdAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+              {item.createdAt?.seconds
+                ? new Date(item.createdAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : ''}
             </Text>
-            {isMine && (
+            {isMine && ticks && (
               <Text style={[styles.ticks, { color: ticks.color }]}>{ticks.text}</Text>
             )}
           </View>
@@ -196,18 +234,24 @@ export default function ChatScreen({ navigation, route }) {
           <Text style={styles.headerAvatarText}>{chatName?.charAt(0).toUpperCase() || '?'}</Text>
         </View>
         <Text style={styles.headerName} numberOfLines={1}>{chatName || 'Chat'}</Text>
-        <TouchableOpacity style={{ marginLeft: 'auto' }} onPress={() => navigation.navigate('Call', {
-          callId: `${user?.uid}_${contactUid}_${Date.now()}`,
-          callType: 'voice', callerId: user?.uid, calleeId: contactUid,
-          callerName: user?.displayName || 'User', isCallee: false,
-        })}>
+        <TouchableOpacity
+          style={{ marginLeft: 'auto' }}
+          onPress={() => navigation.navigate('Call', {
+            callId: `${user?.uid}_${contactUid}_${Date.now()}`,
+            callType: 'voice', callerId: user?.uid, calleeId: contactUid,
+            callerName: user?.displayName || 'User', isCallee: false,
+          })}
+        >
           <Ionicons name="call-outline" size={22} color="#fff" />
         </TouchableOpacity>
-        <TouchableOpacity style={{ marginLeft: 16 }} onPress={() => navigation.navigate('Call', {
-          callId: `${user?.uid}_${contactUid}_${Date.now()}`,
-          callType: 'video', callerId: user?.uid, calleeId: contactUid,
-          callerName: user?.displayName || 'User', isCallee: false,
-        })}>
+        <TouchableOpacity
+          style={{ marginLeft: 16 }}
+          onPress={() => navigation.navigate('Call', {
+            callId: `${user?.uid}_${contactUid}_${Date.now()}`,
+            callType: 'video', callerId: user?.uid, calleeId: contactUid,
+            callerName: user?.displayName || 'User', isCallee: false,
+          })}
+        >
           <Ionicons name="videocam-outline" size={22} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -266,8 +310,20 @@ export default function ChatScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#f5f5f5' },
-  header: { backgroundColor: '#008751', flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 12, paddingHorizontal: 12, gap: 10 },
-  headerAvatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.3)', justifyContent: 'center', alignItems: 'center' },
+  header: {
+    backgroundColor: '#008751',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    paddingBottom: 12,
+    paddingHorizontal: 12,
+    gap: 10,
+  },
+  headerAvatar: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    justifyContent: 'center', alignItems: 'center',
+  },
   headerAvatarText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
   headerName: { color: '#fff', fontSize: 16, fontWeight: '600', flex: 1 },
   msgRow: { marginBottom: 2 },
@@ -278,20 +334,40 @@ const styles = StyleSheet.create({
   bubbleOther: { backgroundColor: '#fff', borderBottomLeftRadius: 2, elevation: 1 },
   msgText: { fontSize: 15, color: '#1a1a1a', lineHeight: 20 },
   msgTime: { fontSize: 10, color: '#888', marginTop: 3 },
-  msgMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 3 },
+  msgMetaRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    alignSelf: 'flex-end', marginTop: 3,
+  },
   ticks: { fontSize: 12, fontWeight: '700', letterSpacing: -1 },
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
+  mapImage: { width: 200, height: 120, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   audioDur: { fontSize: 14, color: '#333' },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  locationText: { fontSize: 13, color: '#333', flex: 1 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  locationText: { fontSize: 12, color: '#333', flex: 1 },
   locationHint: { fontSize: 11, color: '#888', marginTop: 2 },
-  recBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: '#eee' },
+  recBar: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff',
+    paddingHorizontal: 16, paddingVertical: 10, gap: 10,
+    borderTopWidth: 1, borderTopColor: '#eee',
+  },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ff4444' },
   recText: { flex: 1, fontSize: 14, fontWeight: '600' },
   recStop: { padding: 4 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#fff', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#eee', gap: 6 },
+  inputRow: {
+    flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#fff',
+    paddingHorizontal: 8, paddingVertical: 8,
+    borderTopWidth: 1, borderTopColor: '#eee', gap: 6,
+  },
   iconBtn: { padding: 8 },
-  textInput: { flex: 1, backgroundColor: '#f0f0f0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#1a1a1a' },
-  sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  textInput: {
+    flex: 1, backgroundColor: '#f0f0f0', borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15,
+    maxHeight: 100, color: '#1a1a1a',
+  },
+  sendBtn: {
+    width: 42, height: 42, borderRadius: 21,
+    backgroundColor: '#008751',
+    justifyContent: 'center', alignItems: 'center',
+  },
 });

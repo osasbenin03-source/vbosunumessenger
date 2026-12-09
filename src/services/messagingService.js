@@ -4,7 +4,7 @@ import {
   serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { sendPushNotification } from './notificationService';
+import { sendPushNotification, sendMessagePushNotification } from './notificationService';
 
 export async function createGroup(name, memberUids, creatorUid) {
   const participants = [creatorUid, ...memberUids.filter(u => u !== creatorUid)];
@@ -112,10 +112,15 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
         } catch (_) {}
         try {
           const userSnap = await getDoc(doc(db, 'users', uid));
-          const pushToken = userSnap.data()?.pushToken;
+          const pushToken = userSnap.data()?.expoPushToken;
           if (pushToken) {
             const title = chatData.isGroup ? (chatData.groupName || 'Group') : 'New message';
-            await sendPushNotification(pushToken, title, text || type);
+            await sendMessagePushNotification(pushToken, title, text || type, {
+              type: 'message',
+              chatId,
+              chatName: chatData.isGroup ? (chatData.groupName || 'Group') : 'Chat',
+              senderId,
+            });
           }
         } catch (_) {}
       }
@@ -125,7 +130,7 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
   return msgRef.id;
 }
 
-export function listenMessages(chatId, callback) {
+export function listenMessages(chatId, callback, currentUid = null) {
   const q = query(
     collection(db, 'chats', chatId, 'messages'),
     orderBy('createdAt', 'desc'),
@@ -134,6 +139,18 @@ export function listenMessages(chatId, callback) {
   return onSnapshot(q, snap => {
     const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
     callback(msgs);
+
+    // Mark newly arrived messages from others as 'delivered'
+    if (currentUid) {
+      snap.docChanges().forEach(change => {
+        if (change.type === 'added') {
+          const data = change.doc.data();
+          if (data.senderId !== currentUid && !(data.deliveredTo || []).includes(currentUid)) {
+            updateDoc(change.doc.ref, { deliveredTo: arrayUnion(currentUid) }).catch(() => {});
+          }
+        }
+      });
+    }
   }, err => {
     console.warn('[messaging] listen error:', err?.message);
     callback([]);

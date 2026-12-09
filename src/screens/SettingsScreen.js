@@ -1,18 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, StatusBar, Alert,
-  ScrollView, TextInput, Modal, FlatList,
+  ScrollView, TextInput, Switch, Modal, FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { signOut, updateUserProfile } from '../services/authService';
 import { useAuth } from '../hooks/useAuth';
-import { useLanguage } from '../i18n/LanguageContext';
-import { LANGUAGE_LIST } from '../i18n/translations';
 
-const TONE_OPTIONS = [
+const APP_VERSION = '1.0.0';
+
+const RINGTONE_OPTIONS = [
   { label: 'Default', value: 'Default', url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
   { label: 'Chime', value: 'Chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
   { label: 'Bell', value: 'Bell', url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
@@ -20,38 +22,91 @@ const TONE_OPTIONS = [
   { label: 'Silent', value: 'Silent', url: null },
 ];
 
-// Group languages by region for display
-function groupByRegion(list) {
-  const map = {};
-  list.forEach(item => {
-    if (!map[item.region]) map[item.region] = [];
-    map[item.region].push(item);
-  });
-  return Object.entries(map).map(([region, items]) => ({ region, items }));
-}
+const NOTIFICATION_TONE_OPTIONS = [
+  { label: 'Default', value: 'Default', url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
+  { label: 'Chime', value: 'Chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
+  { label: 'Bell', value: 'Bell', url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
+  { label: 'Ping', value: 'Ping', url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3' },
+  { label: 'Silent', value: 'Silent', url: null },
+];
 
 export default function SettingsScreen({ navigation }) {
   const { user } = useAuth();
-  const { t, selectedLanguage, setLanguage } = useLanguage();
+
+  // Profile
+  const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || '');
   const [editName, setEditName] = useState(false);
   const [newName, setNewName] = useState('');
 
-  const [notifTone, setNotifTone] = useState('Default');
+  // Notification toggles
+  const [notifMessages, setNotifMessages] = useState(true);
+  const [notifCalls, setNotifCalls] = useState(true);
+
+  // Ringtone & notification tone
   const [ringtone, setRingtone] = useState('Default');
-  const [showNotifPicker, setShowNotifPicker] = useState(false);
+  const [notificationTone, setNotificationTone] = useState('Default');
   const [showRingtonePicker, setShowRingtonePicker] = useState(false);
-  const [showLangPicker, setShowLangPicker] = useState(false);
+  const [showNotifTonePicker, setShowNotifTonePicker] = useState(false);
   const [previewSound, setPreviewSound] = useState(null);
 
-  const langGroups = groupByRegion(LANGUAGE_LIST);
+  // Privacy
+  const [readReceipts, setReadReceipts] = useState(true);
 
   useEffect(() => {
-    AsyncStorage.getItem('notification_tone').then(v => { if (v) setNotifTone(v); }).catch(() => {});
-    AsyncStorage.getItem('ringtone').then(v => { if (v) setRingtone(v); }).catch(() => {});
-    return () => {
-      if (previewSound) previewSound.unloadAsync().catch(() => {});
-    };
+    loadSettings();
+    loadProfileFromFirestore();
   }, []);
+
+  async function loadSettings() {
+    try {
+      const [nm, nc, rt, nt, rr] = await Promise.all([
+        AsyncStorage.getItem('notificationsMessages'),
+        AsyncStorage.getItem('notificationsCalls'),
+        AsyncStorage.getItem('ringtone'),
+        AsyncStorage.getItem('notificationTone'),
+        AsyncStorage.getItem('readReceipts'),
+      ]);
+      if (nm !== null) setNotifMessages(nm !== 'false');
+      if (nc !== null) setNotifCalls(nc !== 'false');
+      if (rt) setRingtone(rt);
+      if (nt) setNotificationTone(nt);
+      if (rr !== null) setReadReceipts(rr !== 'false');
+    } catch (_) {}
+  }
+
+  async function loadProfileFromFirestore() {
+    if (!user?.uid) return;
+    try {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.displayName) setDisplayName(data.displayName);
+        if (data.phoneNumber) setPhoneNumber(data.phoneNumber);
+      }
+    } catch (_) {}
+  }
+
+  // ── Notification toggles ──────────────────────────────────────────────────
+
+  async function toggleNotifMessages(value) {
+    setNotifMessages(value);
+    await AsyncStorage.setItem('notificationsMessages', value ? 'true' : 'false').catch(() => {});
+  }
+
+  async function toggleNotifCalls(value) {
+    setNotifCalls(value);
+    await AsyncStorage.setItem('notificationsCalls', value ? 'true' : 'false').catch(() => {});
+  }
+
+  // ── Privacy ───────────────────────────────────────────────────────────────
+
+  async function toggleReadReceipts(value) {
+    setReadReceipts(value);
+    await AsyncStorage.setItem('readReceipts', value ? 'true' : 'false').catch(() => {});
+  }
+
+  // ── Tone preview ──────────────────────────────────────────────────────────
 
   async function stopPreview() {
     if (previewSound) {
@@ -68,17 +123,14 @@ export default function SettingsScreen({ navigation }) {
       const { sound } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true });
       setPreviewSound(sound);
       sound.setOnPlaybackStatusUpdate(status => {
-        if (status.didJustFinish) { sound.unloadAsync().catch(() => {}); setPreviewSound(null); }
+        if (status.didJustFinish) {
+          sound.unloadAsync().catch(() => {});
+          setPreviewSound(null);
+        }
       });
     } catch (err) {
       console.warn('[tones] preview error:', err?.message);
     }
-  }
-
-  async function selectNotifTone(tone) {
-    setNotifTone(tone.value);
-    await AsyncStorage.setItem('notification_tone', tone.value).catch(() => {});
-    await previewTone(tone.url);
   }
 
   async function selectRingtone(tone) {
@@ -87,26 +139,41 @@ export default function SettingsScreen({ navigation }) {
     await previewTone(tone.url);
   }
 
-  async function handleSignOut() {
-    Alert.alert(t('signOut'), t('signOutConfirm'), [
-      { text: t('cancel'), style: 'cancel' },
-      { text: t('signOut'), style: 'destructive', onPress: async () => {
-        try { await signOut(); } catch (_) {}
-      }},
-    ]);
+  async function selectNotificationTone(tone) {
+    setNotificationTone(tone.value);
+    await AsyncStorage.setItem('notificationTone', tone.value).catch(() => {});
+    await previewTone(tone.url);
   }
+
+  // ── Profile ───────────────────────────────────────────────────────────────
 
   async function handleSaveName() {
     if (!newName.trim()) return;
     try {
       await updateUserProfile({ displayName: newName.trim() });
+      setDisplayName(newName.trim());
       setEditName(false);
     } catch (err) {
       Alert.alert('Error', 'Could not update name');
     }
   }
 
-  function TonePicker({ visible, onClose, selectedValue, onSelect, title }) {
+  // ── Sign out ──────────────────────────────────────────────────────────────
+
+  async function handleSignOut() {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out', style: 'destructive', onPress: async () => {
+          try { await signOut(); } catch (_) {}
+        },
+      },
+    ]);
+  }
+
+  // ── Tone picker modal ─────────────────────────────────────────────────────
+
+  function TonePicker({ visible, onClose, options, selectedValue, onSelect, title }) {
     return (
       <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
         <View style={styles.modalOverlay}>
@@ -117,7 +184,7 @@ export default function SettingsScreen({ navigation }) {
                 <Ionicons name="close" size={24} color="#333" />
               </TouchableOpacity>
             </View>
-            {TONE_OPTIONS.map(tone => (
+            {options.map(tone => (
               <TouchableOpacity
                 key={tone.value}
                 style={styles.toneRow}
@@ -128,9 +195,11 @@ export default function SettingsScreen({ navigation }) {
                 </Text>
                 {selectedValue === tone.value
                   ? <Ionicons name="checkmark-circle" size={22} color="#008751" />
-                  : <TouchableOpacity onPress={() => previewTone(tone.url)}>
+                  : (
+                    <TouchableOpacity onPress={() => previewTone(tone.url)}>
                       <Ionicons name="play-circle-outline" size={22} color="#888" />
                     </TouchableOpacity>
+                  )
                 }
               </TouchableOpacity>
             ))}
@@ -147,185 +216,229 @@ export default function SettingsScreen({ navigation }) {
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#005c38" />
       <LinearGradient colors={['#008751', '#005c38']} style={styles.header}>
-        <Text style={styles.headerTitle}>{t('settings')}</Text>
+        <Text style={styles.headerTitle}>Settings</Text>
       </LinearGradient>
 
       <ScrollView>
-        {/* Profile */}
-        <View style={styles.profileCard}>
-          <View style={styles.profileAvatar}>
-            <Text style={styles.profileAvatarText}>{(user?.displayName || '?').charAt(0).toUpperCase()}</Text>
-          </View>
-          <View style={styles.profileInfo}>
-            {editName ? (
-              <View style={styles.editRow}>
-                <TextInput
-                  style={styles.nameInput}
-                  value={newName}
-                  onChangeText={setNewName}
-                  autoFocus
-                  placeholder="Your name"
-                />
-                <TouchableOpacity onPress={handleSaveName}>
-                  <Ionicons name="checkmark" size={24} color="#008751" />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setEditName(false)}>
-                  <Ionicons name="close" size={24} color="#888" />
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <TouchableOpacity onPress={() => { setNewName(user?.displayName || ''); setEditName(true); }}>
-                <Text style={styles.profileName}>{user?.displayName || 'Set your name'}</Text>
-              </TouchableOpacity>
-            )}
-            <Text style={styles.profilePhone}>{user?.phoneNumber || ''}</Text>
+
+        {/* ── PROFILE ─────────────────────────────────────────────────── */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>PROFILE</Text>
+          <View style={styles.profileCard}>
+            <View style={styles.profileAvatar}>
+              <Text style={styles.profileAvatarText}>
+                {(displayName || '?').charAt(0).toUpperCase()}
+              </Text>
+            </View>
+            <View style={styles.profileInfo}>
+              {editName ? (
+                <View style={styles.editRow}>
+                  <TextInput
+                    style={styles.nameInput}
+                    value={newName}
+                    onChangeText={setNewName}
+                    autoFocus
+                    placeholder="Your name"
+                    placeholderTextColor="#aaa"
+                  />
+                  <TouchableOpacity onPress={handleSaveName}>
+                    <Ionicons name="checkmark" size={24} color="#008751" />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setEditName(false)}>
+                    <Ionicons name="close" size={24} color="#888" />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.nameRow}>
+                  <Text style={styles.profileName}>{displayName || 'Set your name'}</Text>
+                  <TouchableOpacity
+                    style={styles.editBtn}
+                    onPress={() => { setNewName(displayName); setEditName(true); }}
+                  >
+                    <Ionicons name="pencil-outline" size={18} color="#008751" />
+                    <Text style={styles.editBtnText}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              <Text style={styles.profilePhone}>{phoneNumber || ''}</Text>
+            </View>
           </View>
         </View>
 
-        {/* Notifications */}
+        {/* ── ACCOUNT ─────────────────────────────────────────────────── */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>ACCOUNT</Text>
+          <View style={styles.row}>
+            <Ionicons name="call-outline" size={22} color="#666" />
+            <View style={styles.rowRight}>
+              <Text style={styles.rowLabel}>Phone number</Text>
+              <Text style={styles.rowSub}>{phoneNumber || 'Not set'}</Text>
+            </View>
+          </View>
+          <TouchableOpacity style={styles.row} onPress={handleSignOut}>
+            <Ionicons name="log-out-outline" size={22} color="#c62828" />
+            <Text style={[styles.rowText, { color: '#c62828' }]}>Sign Out</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ── NOTIFICATIONS ───────────────────────────────────────────── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>NOTIFICATIONS</Text>
-          <TouchableOpacity style={styles.row} onPress={() => setShowNotifPicker(true)}>
-            <Ionicons name="notifications-outline" size={22} color="#666" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>{t('notificationTone')}</Text>
-              <Text style={styles.rowSub}>{notifTone}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#ccc" />
-          </TouchableOpacity>
+          <View style={styles.row}>
+            <Ionicons name="chatbubble-outline" size={22} color="#666" />
+            <Text style={styles.rowText}>Message notifications</Text>
+            <Switch
+              value={notifMessages}
+              onValueChange={toggleNotifMessages}
+              trackColor={{ false: '#ccc', true: '#008751' }}
+              thumbColor="#fff"
+            />
+          </View>
+          <View style={styles.row}>
+            <Ionicons name="call-outline" size={22} color="#666" />
+            <Text style={styles.rowText}>Call notifications</Text>
+            <Switch
+              value={notifCalls}
+              onValueChange={toggleNotifCalls}
+              trackColor={{ false: '#ccc', true: '#008751' }}
+              thumbColor="#fff"
+            />
+          </View>
+        </View>
+
+        {/* ── RINGTONE & SOUNDS ────────────────────────────────────────── */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>RINGTONE &amp; SOUNDS</Text>
           <TouchableOpacity style={styles.row} onPress={() => setShowRingtonePicker(true)}>
             <Ionicons name="call-outline" size={22} color="#666" />
             <View style={styles.rowRight}>
-              <Text style={styles.rowText}>{t('ringtone')}</Text>
+              <Text style={styles.rowText}>Incoming call ringtone</Text>
               <Text style={styles.rowSub}>{ringtone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#ccc" />
           </TouchableOpacity>
-        </View>
-
-        {/* Language */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>APP LANGUAGE</Text>
-          <TouchableOpacity style={styles.row} onPress={() => setShowLangPicker(true)}>
-            <Ionicons name="language-outline" size={22} color="#666" />
+          <TouchableOpacity style={styles.row} onPress={() => setShowNotifTonePicker(true)}>
+            <Ionicons name="notifications-outline" size={22} color="#666" />
             <View style={styles.rowRight}>
-              <Text style={styles.rowText}>{t('language')}</Text>
-              <Text style={styles.rowSub}>{LANGUAGE_LIST.find(l => l.code === selectedLanguage)?.name || 'English'}</Text>
+              <Text style={styles.rowText}>Message notification tone</Text>
+              <Text style={styles.rowSub}>{notificationTone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#ccc" />
           </TouchableOpacity>
         </View>
 
-        {/* Account */}
+        {/* ── PRIVACY ─────────────────────────────────────────────────── */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('account').toUpperCase()}</Text>
-          <TouchableOpacity style={styles.row} onPress={handleSignOut}>
-            <Ionicons name="log-out-outline" size={22} color="#c62828" />
-            <Text style={[styles.rowText, { color: '#c62828' }]}>{t('signOut')}</Text>
-          </TouchableOpacity>
+          <Text style={styles.sectionTitle}>PRIVACY</Text>
+          <View style={styles.row}>
+            <Ionicons name="checkmark-done-outline" size={22} color="#666" />
+            <Text style={styles.rowText}>Read receipts</Text>
+            <Switch
+              value={readReceipts}
+              onValueChange={toggleReadReceipts}
+              trackColor={{ false: '#ccc', true: '#008751' }}
+              thumbColor="#fff"
+            />
+          </View>
         </View>
 
-        {/* About */}
+        {/* ── ABOUT ───────────────────────────────────────────────────── */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('about').toUpperCase()}</Text>
+          <Text style={styles.sectionTitle}>ABOUT</Text>
           <View style={styles.row}>
             <Ionicons name="information-circle-outline" size={22} color="#666" />
             <View style={styles.rowRight}>
               <Text style={styles.rowText}>HowFar Messenger</Text>
-              <Text style={styles.rowSub}>by Obosa • {t('version')}</Text>
+              <Text style={styles.rowSub}>Version {APP_VERSION} • by Obosa</Text>
             </View>
           </View>
         </View>
-      </ScrollView>
 
-      {/* Notification Tone Picker */}
-      <TonePicker
-        visible={showNotifPicker}
-        onClose={() => setShowNotifPicker(false)}
-        selectedValue={notifTone}
-        onSelect={selectNotifTone}
-        title={t('notificationTone')}
-      />
+      </ScrollView>
 
       {/* Ringtone Picker */}
       <TonePicker
         visible={showRingtonePicker}
         onClose={() => setShowRingtonePicker(false)}
+        options={RINGTONE_OPTIONS}
         selectedValue={ringtone}
         onSelect={selectRingtone}
-        title={t('ringtone')}
+        title="Incoming Call Ringtone"
       />
 
-      {/* Language Picker */}
-      <Modal visible={showLangPicker} animationType="slide" transparent onRequestClose={() => setShowLangPicker(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalBox, { maxHeight: '85%' }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t('selectLanguage')}</Text>
-              <TouchableOpacity onPress={() => setShowLangPicker(false)}>
-                <Ionicons name="close" size={24} color="#333" />
-              </TouchableOpacity>
-            </View>
-            <FlatList
-              data={langGroups}
-              keyExtractor={g => g.region}
-              renderItem={({ item: group }) => (
-                <View>
-                  <Text style={styles.regionHeader}>{group.region}</Text>
-                  {group.items.map(lang => (
-                    <TouchableOpacity
-                      key={lang.code}
-                      style={styles.langRow}
-                      onPress={() => { setLanguage(lang.code); setShowLangPicker(false); }}
-                    >
-                      <Text style={[styles.langName, selectedLanguage === lang.code && styles.langNameSelected]}>
-                        {lang.name}
-                      </Text>
-                      {selectedLanguage === lang.code && (
-                        <Ionicons name="checkmark-circle" size={20} color="#008751" />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            />
-          </View>
-        </View>
-      </Modal>
+      {/* Notification Tone Picker */}
+      <TonePicker
+        visible={showNotifTonePicker}
+        onClose={() => setShowNotifTonePicker(false)}
+        options={NOTIFICATION_TONE_OPTIONS}
+        selectedValue={notificationTone}
+        onSelect={selectNotificationTone}
+        title="Message Notification Tone"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#f5f5f5' },
-  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16 },
+  header: {
+    paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    paddingBottom: 14,
+    paddingHorizontal: 16,
+  },
   headerTitle: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
-  profileCard: { backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', padding: 20, gap: 16, marginBottom: 8 },
-  profileAvatar: { width: 70, height: 70, borderRadius: 35, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+
+  section: { backgroundColor: '#fff', marginBottom: 8, paddingTop: 8 },
+  sectionTitle: {
+    fontSize: 12, fontWeight: '700', color: '#008751',
+    paddingHorizontal: 16, paddingBottom: 6, letterSpacing: 0.5,
+  },
+
+  profileCard: {
+    flexDirection: 'row', alignItems: 'center',
+    padding: 16, gap: 16,
+  },
+  profileAvatar: {
+    width: 70, height: 70, borderRadius: 35,
+    backgroundColor: '#008751',
+    justifyContent: 'center', alignItems: 'center',
+  },
   profileAvatarText: { color: '#fff', fontSize: 28, fontWeight: 'bold' },
   profileInfo: { flex: 1 },
-  profileName: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  profileName: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a', flex: 1 },
+  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  editBtnText: { fontSize: 14, color: '#008751' },
   profilePhone: { fontSize: 14, color: '#666', marginTop: 4 },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nameInput: { flex: 1, borderBottomWidth: 1, borderBottomColor: '#008751', fontSize: 18, color: '#1a1a1a', paddingBottom: 4 },
-  section: { backgroundColor: '#fff', marginBottom: 8, paddingTop: 8 },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#008751', paddingHorizontal: 16, paddingBottom: 6, letterSpacing: 0.5 },
-  row: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14, borderTopWidth: 1, borderTopColor: '#f0f0f0' },
-  rowText: { fontSize: 16, color: '#1a1a1a', flex: 1 },
-  rowSub: { fontSize: 12, color: '#888' },
+  nameInput: {
+    flex: 1, borderBottomWidth: 1, borderBottomColor: '#008751',
+    fontSize: 18, color: '#1a1a1a', paddingBottom: 4,
+  },
+
+  row: {
+    flexDirection: 'row', alignItems: 'center',
+    padding: 16, gap: 14,
+    borderTopWidth: 1, borderTopColor: '#f0f0f0',
+  },
   rowRight: { flex: 1 },
-  // Modal styles
+  rowText: { fontSize: 16, color: '#1a1a1a', flex: 1 },
+  rowLabel: { fontSize: 16, color: '#1a1a1a' },
+  rowSub: { fontSize: 12, color: '#888', marginTop: 1 },
+
+  // Modal
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   modalBox: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  modalHeader: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16,
+  },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
-  toneRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
+  toneRow: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
+  },
   toneName: { flex: 1, fontSize: 16, color: '#333' },
   toneNameSelected: { color: '#008751', fontWeight: '700' },
   doneBtn: { backgroundColor: '#008751', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 16 },
   doneBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  regionHeader: { fontSize: 12, fontWeight: '700', color: '#008751', paddingHorizontal: 4, paddingTop: 14, paddingBottom: 4, letterSpacing: 0.5 },
-  langRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f5f5f5' },
-  langName: { flex: 1, fontSize: 15, color: '#333' },
-  langNameSelected: { color: '#008751', fontWeight: '700' },
 });

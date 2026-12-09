@@ -6,12 +6,32 @@ const SUPABASE_ANON_KEY = Constants.expoConfig?.extra?.SUPABASE_ANON_KEY || 'sb_
 const BUCKET = 'media';
 
 export async function uploadMedia(uri, type, folder = 'general') {
+  // Verify the file exists before attempting upload
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists) throw new Error('File not found: ' + uri);
+
   const ext = uri.split('.').pop()?.toLowerCase() || (type === 'audio' ? 'm4a' : type === 'image' ? 'jpg' : 'mp4');
   const filename = `${folder}/${Date.now()}.${ext}`;
+
+  // URL format: .../storage/v1/object/<bucket>/<filename>
   const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${filename}`;
+  // Public URL format: .../storage/v1/object/public/<bucket>/<filename>
   const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${filename}`;
 
-  const contentType = type === 'audio' ? 'audio/m4a' : type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'application/octet-stream';
+  let contentType;
+  if (type === 'audio') {
+    contentType = 'audio/m4a';
+  } else if (type === 'image') {
+    // Detect from extension
+    if (ext === 'png') contentType = 'image/png';
+    else if (ext === 'gif') contentType = 'image/gif';
+    else if (ext === 'webp') contentType = 'image/webp';
+    else contentType = 'image/jpeg';
+  } else if (type === 'video') {
+    contentType = 'video/mp4';
+  } else {
+    contentType = 'application/octet-stream';
+  }
 
   const result = await FileSystem.uploadAsync(uploadUrl, uri, {
     httpMethod: 'POST',
@@ -24,6 +44,9 @@ export async function uploadMedia(uri, type, folder = 'general') {
     },
   });
 
-  if (result.status >= 400) throw new Error(`Upload failed: ${result.status}`);
+  if (result.status >= 400) {
+    throw new Error(`Upload failed: HTTP ${result.status} — ${result.body || ''}`);
+  }
+
   return publicUrl;
 }

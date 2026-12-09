@@ -2,8 +2,11 @@ import 'react-native-gesture-handler';
 import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet, Alert } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import AppNavigator from './src/navigation/AppNavigator';
 import { listenForIncomingCalls, declineCall } from './src/services/callService';
+import { registerForPushNotifications } from './src/services/notificationService';
+import { playRingtone, stopRingtone } from './src/services/ringtone';
 import { getAuth } from 'firebase/auth';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 
@@ -17,8 +20,13 @@ export default function App() {
     const authUnsub = auth.onAuthStateChanged(user => {
       if (callUnsub) { callUnsub(); callUnsub = null; }
       if (user) {
+        // Register push token and save expoPushToken to Firestore
+        registerForPushNotifications(user.uid).catch(() => {});
+
         callUnsub = listenForIncomingCalls(user.uid, call => {
           console.log('[App] Incoming call:', call.callId);
+          // Play ringtone while alert is showing
+          playRingtone().catch(() => {});
           Alert.alert(
             'Incoming Call',
             `${call.callerName || 'Someone'} is calling you`,
@@ -26,11 +34,15 @@ export default function App() {
               {
                 text: 'Decline',
                 style: 'destructive',
-                onPress: () => declineCall(call.callId).catch(() => {}),
+                onPress: () => {
+                  stopRingtone().catch(() => {});
+                  declineCall(call.callId).catch(() => {});
+                },
               },
               {
                 text: 'Accept',
                 onPress: () => {
+                  stopRingtone().catch(() => {});
                   if (navigationRef.current) {
                     navigationRef.current.navigate('Call', {
                       callId: call.callId,
@@ -50,9 +62,44 @@ export default function App() {
       }
     });
 
+    // Handle notification tap (app opened from notification)
+    const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      if (!data || !navigationRef.current) return;
+
+      if (data.type === 'incoming_call') {
+        navigationRef.current.navigate('Call', {
+          callId: data.callId,
+          callType: data.callType || 'voice',
+          callerId: data.callerId,
+          calleeId: data.calleeId,
+          callerName: data.callerName || 'Unknown',
+          isCallee: true,
+        });
+      } else if (data.type === 'message') {
+        if (data.chatId && data.chatName) {
+          navigationRef.current.navigate('Chat', {
+            chatId: data.chatId,
+            chatName: data.chatName,
+            contactUid: data.senderId,
+          });
+        }
+      }
+    });
+
+    // Handle incoming call notification while app is foregrounded
+    const foregroundListener = Notifications.addNotificationReceivedListener(notification => {
+      const data = notification.request.content.data;
+      if (data?.type === 'incoming_call') {
+        playRingtone().catch(() => {});
+      }
+    });
+
     return () => {
       authUnsub();
       if (callUnsub) callUnsub();
+      responseListener.remove();
+      foregroundListener.remove();
     };
   }, []);
 

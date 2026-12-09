@@ -3,6 +3,7 @@ import {
   onSnapshot, serverTimestamp, getDoc,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { sendCallPushNotification } from './notificationService';
 
 // react-native-webrtc only exists on native platforms. On web, fall back to
 // the browser globals (if any) so the module still loads during web export.
@@ -135,6 +136,20 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
     offer: { type: offer.type, sdp: offer.sdp },
     createdAt: serverTimestamp(),
   });
+
+  // Send push notification to callee so their device rings even if app is background
+  try {
+    const calleeSnap = await getDoc(doc(db, 'users', calleeId));
+    const calleeToken = calleeSnap.data()?.expoPushToken;
+    if (calleeToken) {
+      await sendCallPushNotification(
+        calleeToken,
+        'Incoming Call',
+        `${callerName || 'Someone'} is calling you`,
+        { type: 'incoming_call', callId, callerId, callerName, calleeId, callType: callType || 'voice' }
+      );
+    }
+  } catch (_) {}
 
   // Listen for remote candidates — buffer them until answer arrives
   candUnsub = onSnapshot(collection(db, 'calls', callId, 'candidates'), snap => {

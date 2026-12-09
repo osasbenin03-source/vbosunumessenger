@@ -39,7 +39,31 @@
       ]
     },
     "plugins": [
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo.png",
+          "color": "#008751",
+          "defaultChannel": "default",
+          "sounds": [],
+          "androidMode": "default",
+          "androidCollapsedTitle": "HowFar Messenger",
+          "channels": [
+            {
+              "name": "calls",
+              "importance": "max",
+              "sound": "default",
+              "vibrationPattern": [0, 250, 250, 250],
+              "lightColor": "#008751"
+            },
+            {
+              "name": "default",
+              "importance": "high",
+              "sound": "default"
+            }
+          ]
+        }
+      ],
       "expo-contacts",
       "expo-camera",
       "expo-image-picker",
