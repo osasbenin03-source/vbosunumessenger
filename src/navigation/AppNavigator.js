@@ -33,6 +33,16 @@ function BadgeIcon({ name, color, size, count }) {
   );
 }
 
+// Stack navigator for the Groups tab: GroupsScreen -> GroupChatScreen
+function GroupsStack() {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="GroupsList" component={GroupsScreen} />
+      <Stack.Screen name="GroupChat" component={GroupChatScreen} />
+    </Stack.Navigator>
+  );
+}
+
 function MainTabs({ user }) {
   const [totalUnread, setTotalUnread] = useState(0);
 
@@ -60,12 +70,12 @@ function MainTabs({ user }) {
             const icon = focused ? 'chatbubbles' : 'chatbubbles-outline';
             return <BadgeIcon name={icon} color={color} size={size} count={totalUnread} />;
           }
-          if (route.name === 'Groups') {
-            const icon = focused ? 'people' : 'people-outline';
-            return <Ionicons name={icon} size={size} color={color} />;
-          }
           if (route.name === 'Status') {
             const icon = focused ? 'radio-button-on' : 'radio-button-off';
+            return <Ionicons name={icon} size={size} color={color} />;
+          }
+          if (route.name === 'Groups') {
+            const icon = focused ? 'people' : 'people-outline';
             return <Ionicons name={icon} size={size} color={color} />;
           }
           if (route.name === 'Settings') {
@@ -76,8 +86,8 @@ function MainTabs({ user }) {
       })}
     >
       <Tab.Screen name="Chats" component={ChatListScreen} />
-      <Tab.Screen name="Groups" component={GroupsScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
+      <Tab.Screen name="Groups" component={GroupsStack} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   );

@@ -2,13 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TextInput, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image,
+  Alert, Linking, Image, Modal, ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { listenMessages, sendMessage, markAsRead } from '../services/messagingService';
+import { getDoc, doc } from 'firebase/firestore';
+import { db } from '../config/firebase';
+import { listenMessages, sendMessage, markAsRead, getParticipantNames } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 
@@ -21,8 +23,22 @@ export default function GroupChatScreen({ navigation, route }) {
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [memberNames, setMemberNames] = useState({});
+  const [participants, setParticipants] = useState([]);
   const flatRef = useRef(null);
   const timerRef = useRef(null);
+
+  // Load participant names for sender labels
+  useEffect(() => {
+    if (!chatId) return;
+    getDoc(doc(db, 'chats', chatId)).then(snap => {
+      if (!snap.exists()) return;
+      const p = snap.data().participants || [];
+      setParticipants(p);
+      getParticipantNames(p).then(names => setMemberNames(names));
+    }).catch(() => {});
+  }, [chatId]);
 
   useEffect(() => {
     if (!chatId) return;
@@ -116,10 +132,11 @@ export default function GroupChatScreen({ navigation, route }) {
 
   function renderMessage({ item }) {
     const isMine = item.senderId === user?.uid;
+    const senderDisplayName = memberNames[item.senderId] || item.senderName || item.senderId;
     return (
       <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
         {!isMine && (
-          <Text style={styles.senderName}>{item.senderName || item.senderId}</Text>
+          <Text style={styles.senderName}>{senderDisplayName}</Text>
         )}
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
           {item.type === 'image' && item.mediaUrl && (
@@ -164,6 +181,18 @@ export default function GroupChatScreen({ navigation, route }) {
           <Ionicons name="people" size={18} color="#fff" />
         </View>
         <Text style={styles.headerName} numberOfLines={1}>{chatName || 'Group'}</Text>
+        <TouchableOpacity
+          style={{ marginLeft: 'auto', padding: 4 }}
+          onPress={() => Alert.alert('Group Calls', 'Group calls coming soon')}
+        >
+          <Ionicons name="call-outline" size={22} color="#fff" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={{ marginLeft: 12, padding: 4 }}
+          onPress={() => setShowInfo(true)}
+        >
+          <Ionicons name="information-circle-outline" size={24} color="#fff" />
+        </TouchableOpacity>
       </View>
 
       <FlatList
@@ -214,6 +243,36 @@ export default function GroupChatScreen({ navigation, route }) {
           </TouchableOpacity>
         )}
       </View>
+
+      {/* Group Info Modal */}
+      <Modal visible={showInfo} animationType="slide" transparent>
+        <View style={styles.infoOverlay}>
+          <View style={styles.infoBox}>
+            <View style={styles.infoHeader}>
+              <Text style={styles.infoTitle}>{chatName || 'Group'}</Text>
+              <TouchableOpacity onPress={() => setShowInfo(false)}>
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.infoSubtitle}>{participants.length} member{participants.length !== 1 ? 's' : ''}</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {participants.map(uid => (
+                <View key={uid} style={styles.memberRow}>
+                  <View style={styles.memberAvatar}>
+                    <Text style={styles.memberAvatarText}>
+                      {(memberNames[uid] || uid).charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.memberName}>
+                    {memberNames[uid] || uid}
+                    {uid === user?.uid ? ' (You)' : ''}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -246,4 +305,13 @@ const styles = StyleSheet.create({
   iconBtn: { padding: 8 },
   textInput: { flex: 1, backgroundColor: '#f0f0f0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#1a1a1a' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  infoBox: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  infoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  infoTitle: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
+  infoSubtitle: { fontSize: 13, color: '#888', marginBottom: 16 },
+  memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
+  memberAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#1565c0', justifyContent: 'center', alignItems: 'center' },
+  memberAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  memberName: { fontSize: 15, color: '#1a1a1a' },
 });

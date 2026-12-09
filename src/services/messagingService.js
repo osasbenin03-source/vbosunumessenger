@@ -19,10 +19,9 @@ export async function createGroup(name, memberUids, creatorUid) {
     unreadCounts: {},
   });
   await setDoc(doc(db, 'groups', chatRef.id), {
-    groupName: name,
-    participants,
-    createdBy: creatorUid,
-    chatId: chatRef.id,
+    name,
+    members: participants,
+    admins: [creatorUid],
     createdAt: serverTimestamp(),
   });
   return chatRef.id;

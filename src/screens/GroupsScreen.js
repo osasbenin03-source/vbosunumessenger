@@ -10,6 +10,20 @@ import { listenChatList, createGroup } from '../services/messagingService';
 import { searchContacts } from '../services/contactsService';
 import { formatDistanceToNow } from 'date-fns';
 
+function GroupAvatar({ name, size = 50 }) {
+  const initials = (name || 'G')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('');
+  return (
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Text style={[styles.avatarText, { fontSize: size * 0.36 }]}>{initials}</Text>
+    </View>
+  );
+}
+
 export default function GroupsScreen({ navigation }) {
   const { user } = useAuth();
   const [groups, setGroups] = useState([]);
@@ -30,7 +44,7 @@ export default function GroupsScreen({ navigation }) {
   }, [user?.uid]);
 
   useEffect(() => {
-    if (memberQuery.trim().length < 2) { setSearchResults([]); return; }
+    if (memberQuery.trim().length < 1) { setSearchResults([]); return; }
     setSearching(true);
     searchContacts(memberQuery.trim(), user?.uid).then(r => {
       setSearchResults(r);
@@ -46,7 +60,8 @@ export default function GroupsScreen({ navigation }) {
 
   async function handleCreate() {
     if (!groupName.trim()) return Alert.alert('Error', 'Please enter a group name');
-    if (selectedMembers.length === 0) return Alert.alert('Error', 'Please select at least one member');
+    // Total members = current user + selected; minimum 2 total means at least 1 selected
+    if (selectedMembers.length < 1) return Alert.alert('Error', 'Add at least 1 other member (minimum 2 members total)');
     setCreating(true);
     try {
       const memberUids = selectedMembers.map(m => m.uid);
@@ -84,20 +99,20 @@ export default function GroupsScreen({ navigation }) {
         renderItem={({ item }) => {
           const preview = item.lastMessage?.text || '';
           const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
+          const memberCount = (item.participants || []).length;
           return (
             <TouchableOpacity
               style={styles.chatItem}
               onPress={() => navigation.navigate('GroupChat', { chatId: item.id, chatName: item.groupName || 'Group' })}
             >
-              <View style={[styles.avatar, { backgroundColor: '#1565c0' }]}>
-                <Ionicons name="people" size={22} color="#fff" />
-              </View>
+              <GroupAvatar name={item.groupName} />
               <View style={styles.chatInfo}>
                 <View style={styles.chatTop}>
                   <Text style={styles.chatName} numberOfLines={1}>{item.groupName || 'Group'}</Text>
                   <Text style={styles.chatTime}>{time}</Text>
                 </View>
-                <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>
+                <Text style={styles.memberCount}>{memberCount} member{memberCount !== 1 ? 's' : ''}</Text>
+                {!!preview && <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>}
               </View>
             </TouchableOpacity>
           );
@@ -196,11 +211,13 @@ const styles = StyleSheet.create({
   header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16 },
   headerTitle: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
   chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1565c0', justifyContent: 'center', alignItems: 'center' },
+  avatar: { backgroundColor: '#1565c0', justifyContent: 'center', alignItems: 'center' },
+  avatarText: { color: '#fff', fontWeight: 'bold' },
   chatInfo: { flex: 1 },
-  chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
+  chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 },
   chatName: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
   chatTime: { fontSize: 11, color: '#888' },
+  memberCount: { fontSize: 12, color: '#008751', marginBottom: 1 },
   chatPreview: { fontSize: 13, color: '#666' },
   sep: { height: 1, backgroundColor: '#f0f0f0', marginLeft: 76 },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
