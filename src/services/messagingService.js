@@ -114,12 +114,24 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
           const userSnap = await getDoc(doc(db, 'users', uid));
           const pushToken = userSnap.data()?.expoPushToken;
           if (pushToken) {
-            const title = chatData.isGroup ? (chatData.groupName || 'Group') : 'New message';
-            await sendMessagePushNotification(pushToken, title, text || type, {
+            // Fetch sender display name for the notification title
+            let senderName = 'New message';
+            try {
+              const profileSnap = await getDoc(doc(db, 'publicProfiles', senderId));
+              if (profileSnap.exists()) {
+                senderName = profileSnap.data().displayName || senderName;
+              }
+            } catch (_) {}
+            // For group chats, prefix with group name
+            const notifTitle = chatData.isGroup
+              ? (chatData.groupName || 'Group')
+              : senderName;
+            await sendMessagePushNotification(pushToken, notifTitle, text || type, {
               type: 'message',
               chatId,
               chatName: chatData.isGroup ? (chatData.groupName || 'Group') : 'Chat',
               senderId,
+              groupName: chatData.isGroup ? (chatData.groupName || null) : null,
             });
           }
         } catch (_) {}

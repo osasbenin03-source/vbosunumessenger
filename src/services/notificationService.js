@@ -12,6 +12,26 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// Callback set by App.js to handle quick-reply actions without circular imports
+let _replySender = null;
+export function setReplySender(callback) {
+  _replySender = callback;
+}
+
+export async function registerNotificationCategories() {
+  try {
+    await Notifications.setNotificationCategoryAsync('message', [
+      {
+        identifier: 'reply',
+        buttonTitle: 'Reply',
+        textInput: { submitButtonTitle: 'Send', placeholder: 'Type a reply...' },
+      },
+    ]);
+  } catch (err) {
+    console.warn('[notifications] registerNotificationCategories error:', err?.message);
+  }
+}
+
 export async function registerForPushNotifications(uid) {
   if (!uid) return null;
   try {
@@ -36,6 +56,9 @@ export async function registerForPushNotifications(uid) {
       }
     } catch (_) {}
 
+    // Register interactive notification categories (e.g. reply action)
+    await registerNotificationCategories();
+
     return expoPushToken;
   } catch (err) {
     console.warn('[notifications] register error:', err?.message);
@@ -54,19 +77,28 @@ export async function registerForPushNotifications(uid) {
 export async function sendPushNotification(pushToken, title, body, data = {}, channelId = 'default') {
   if (!pushToken) return;
   try {
+    const payload = {
+      to: pushToken,
+      title,
+      body,
+      sound: 'default',
+      data,
+      channelId,
+      priority: channelId === 'calls' ? 'high' : 'default',
+      ttl: channelId === 'calls' ? 60 : 300,
+    };
+
+    // Group notifications by chat on iOS (threadId) and Android (tag)
+    if (data.chatId) {
+      payload.threadId = data.chatId;
+      payload.tag = data.chatId;
+      payload.subtitle = data.groupName || null;
+    }
+
     await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: pushToken,
-        title,
-        body,
-        sound: 'default',
-        data,
-        channelId,
-        priority: channelId === 'calls' ? 'high' : 'default',
-        ttl: channelId === 'calls' ? 60 : 300,
-      }),
+      body: JSON.stringify(payload),
     });
   } catch (err) {
     console.warn('[notifications] send error:', err?.message);
@@ -75,14 +107,28 @@ export async function sendPushNotification(pushToken, title, body, data = {}, ch
 
 /**
  * Send a message notification, respecting the user's 'notificationsMessages' toggle.
+ * @param {string} pushToken
+ * @param {string} senderName  - Display name of the sender (used as notification title)
+ * @param {string} messageText - Message body (first 60 chars shown as preview)
+ * @param {object} data
  */
-export async function sendMessagePushNotification(pushToken, title, body, data = {}) {
+export async function sendMessagePushNotification(pushToken, senderName, messageText, data = {}) {
   try {
     const enabled = await AsyncStorage.getItem('notificationsMessages');
     // Default to enabled if not set
     if (enabled === 'false') return;
   } catch (_) {}
-  await sendPushNotification(pushToken, title, body, data, 'default');
+
+  const title = senderName || 'New message';
+  const body = messageText ? messageText.substring(0, 60) : 'New message';
+
+  await sendPushNotification(
+    pushToken,
+    title,
+    body,
+    { ...data, categoryIdentifier: 'message' },
+    'default'
+  );
 }
 
 /**
@@ -104,6 +150,17 @@ export async function sendCallPushNotification(pushToken, title, body, data = {}
 export function addNotificationResponseListener(navigationRef) {
   return Notifications.addNotificationResponseReceivedListener(response => {
     const data = response.notification.request.content.data;
+
+    // Handle quick-reply action
+    if (response.actionIdentifier === 'reply') {
+      const replyText = response.userText;
+      const chatId = data?.chatId;
+      if (replyText && chatId && _replySender) {
+        _replySender(chatId, data?.senderId, replyText);
+      }
+      return;
+    }
+
     if (data?.type === 'incoming_call' && navigationRef?.current) {
       navigationRef.current.navigate('Call', {
         callId: data.callId,

@@ -5,7 +5,8 @@ import { StyleSheet, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import AppNavigator from './src/navigation/AppNavigator';
 import { listenForIncomingCalls, declineCall } from './src/services/callService';
-import { registerForPushNotifications } from './src/services/notificationService';
+import { registerForPushNotifications, registerNotificationCategories, setReplySender } from './src/services/notificationService';
+import { sendMessage } from './src/services/messagingService';
 import { playRingtone, stopRingtone } from './src/services/ringtone';
 import { getAuth } from 'firebase/auth';
 import { LanguageProvider } from './src/i18n/LanguageContext';
@@ -16,6 +17,21 @@ export default function App() {
   useEffect(() => {
     const auth = getAuth();
     let callUnsub = null;
+
+    // Wire up quick-reply handler (avoids circular import in notificationService)
+    setReplySender((chatId, senderId, replyText) => {
+      const auth = getAuth();
+      const currentUser = auth.currentUser;
+      if (!currentUser || !chatId || !replyText) return;
+      sendMessage(chatId, {
+        senderId: currentUser.uid,
+        text: replyText,
+        type: 'text',
+      }).catch(() => {});
+    });
+
+    // Register interactive notification categories (reply button, etc.)
+    registerNotificationCategories().catch(() => {});
 
     const authUnsub = auth.onAuthStateChanged(user => {
       if (callUnsub) { callUnsub(); callUnsub = null; }
