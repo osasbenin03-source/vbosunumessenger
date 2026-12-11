@@ -76,10 +76,12 @@ export async function playRingtone(ringtoneName = 'classic_ring') {
   const url = urlForValue(ringtoneName);
   if (!url) return; // silent
   try {
+    // Incoming ringtone plays through speaker (loud, so user hears it)
     await Audio.setAudioModeAsync({
       allowsRecordingIOS: false,
       playsInSilentModeIOS: true,
-      playThroughEarpieceAndroid: false, // play through speaker for incoming ring
+      playThroughEarpieceAndroid: false,
+      shouldDuckAndroid: false,
     });
     const { sound } = await Audio.Sound.createAsync(
       { uri: url },
@@ -91,28 +93,24 @@ export async function playRingtone(ringtoneName = 'classic_ring') {
   }
 }
 
-// Ringback for the caller — plays until call is answered or ended
+// Ringback for the caller — plays through EARPIECE (quiet, like a real phone)
 export async function playRingback() {
   await stopRingtone();
   try {
+    // Ringback plays through earpiece — caller holds phone to ear
     await Audio.setAudioModeAsync({
       allowsRecordingIOS: false,
       playsInSilentModeIOS: true,
-      playThroughEarpieceAndroid: false,
+      playThroughEarpieceAndroid: true,
+      shouldDuckAndroid: false,
     });
     const { sound } = await Audio.Sound.createAsync(
       { uri: RINGBACK_URL },
-      { shouldPlay: true, isLooping: true, volume: 1.0 }
+      { shouldPlay: true, isLooping: true, volume: 0.7 }
     );
     _sound = sound;
   } catch (err) {
-    console.warn('[ringback] play error, using silent fallback:', err?.message);
-    // Fallback: attempt a silent no-op (no audio generated)
-    try {
-      // No 440Hz tone generation available in expo-av without an audio file;
-      // log and continue silently so the call still connects
-      console.warn('[ringback] fallback: no audio will play during ringback');
-    } catch (_) {}
+    console.warn('[ringback] play error:', err?.message);
   }
 }
 

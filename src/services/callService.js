@@ -29,12 +29,13 @@ const METERED_TURN_URL = 'https://9jamessenger.metered.live/api/v1/turn/credenti
 
 export async function setCallAudioMode() {
   try {
+    // Keep earpiece as default — CallScreen handles speaker toggle
     await Audio.setAudioModeAsync({
-      allowsRecordingIOS: false,
+      allowsRecordingIOS: true,
       playsInSilentModeIOS: true,
       staysActiveInBackground: true,
       shouldDuckAndroid: false,
-      playThroughEarpieceAndroid: false,
+      playThroughEarpieceAndroid: true,
     });
   } catch (err) {
     console.warn('[callService] setCallAudioMode error:', err?.message);

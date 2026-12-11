@@ -124,11 +124,13 @@ export default function CallScreen({ navigation, route }) {
 
     (async () => {
       try {
+        // Default: audio through earpiece (like a real phone call).
+        // User can switch to speaker by pressing the Speaker button.
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: true,
           playsInSilentModeIOS: true,
           staysActiveInBackground: true,
-          playThroughEarpieceAndroid: false,
+          playThroughEarpieceAndroid: true,  // earpiece by default
           shouldDuckAndroid: false,
         });
       } catch (_) {}
