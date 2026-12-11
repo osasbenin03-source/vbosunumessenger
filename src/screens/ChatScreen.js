@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard,
+  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -63,6 +63,25 @@ export default function ChatScreen({ navigation, route }) {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showDisappearingModal, setShowDisappearingModal] = useState(false);
   const [disappearingSetting, setDisappearingSetting] = useState('off');
+
+  // Attachment picker
+  const [showAttachPicker, setShowAttachPicker] = useState(false);
+
+  // Document preview state
+  const [pendingDoc, setPendingDoc] = useState(null); // { uri, name, size, mimeType }
+  const [showDocPreview, setShowDocPreview] = useState(false);
+
+  // GIF modal state
+  const [showGifModal, setShowGifModal] = useState(false);
+  const [gifQuery, setGifQuery] = useState('');
+  const [gifResults, setGifResults] = useState([]);
+  const [gifLoading, setGifLoading] = useState(false);
+
+  // Media gallery state
+  const [showGallery, setShowGallery] = useState(false);
+  const [galleryItem, setGalleryItem] = useState(null);
+
+  const windowWidth = Dimensions.get('window').width;
 
   // Link previews state: { [msgId]: { title, description, url, image } }
   const [linkPreviews, setLinkPreviews] = useState({});
@@ -214,6 +233,99 @@ export default function ChatScreen({ navigation, route }) {
     } finally {
       setUploading(false);
     }
+  }
+
+  async function handleCamera() {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') return Alert.alert('Permission needed', 'Allow camera access');
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
+    if (result.canceled) return;
+    setUploading(true);
+    try {
+      const asset = result.assets[0];
+      const url = await uploadMedia(asset.uri, 'image', chatId);
+      await sendMessage(chatId, { senderId: user.uid, text: '', type: 'image', mediaUrl: url });
+    } catch (err) {
+      Alert.alert('Upload failed', err.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleDocument() {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      if (result.canceled) return;
+      const asset = result.assets ? result.assets[0] : result;
+      setPendingDoc({ uri: asset.uri, name: asset.name, size: asset.size, mimeType: asset.mimeType });
+      setShowDocPreview(true);
+    } catch (err) {
+      Alert.alert('Error', 'Could not open document picker');
+    }
+  }
+
+  async function confirmSendDocument() {
+    if (!pendingDoc) return;
+    setShowDocPreview(false);
+    setUploading(true);
+    try {
+      const url = await uploadMedia(pendingDoc.uri, 'document', chatId);
+      await sendMessage(chatId, {
+        senderId: user.uid, text: '', type: 'document',
+        mediaUrl: url, fileName: pendingDoc.name,
+        fileSize: pendingDoc.size, mimeType: pendingDoc.mimeType,
+      });
+    } catch (err) {
+      Alert.alert('Upload failed', err.message);
+    } finally {
+      setUploading(false);
+      setPendingDoc(null);
+    }
+  }
+
+  async function searchGifs(q) {
+    if (!q.trim()) return;
+    setGifLoading(true);
+    try {
+      const res = await fetch(
+        `https://api.giphy.com/v1/gifs/search?api_key=dc6zaTOxFJmzC&q=${encodeURIComponent(q)}&limit=20`
+      );
+      const json = await res.json();
+      setGifResults(json.data || []);
+    } catch (_) {}
+    setGifLoading(false);
+  }
+
+  async function sendGif(gif) {
+    setShowGifModal(false);
+    setGifQuery('');
+    setGifResults([]);
+    try {
+      await sendMessage(chatId, {
+        senderId: user.uid, text: '', type: 'gif',
+        gifUrl: gif.images.original.url,
+      });
+    } catch (err) {
+      Alert.alert('Error', 'Could not send GIF');
+    }
+  }
+
+  function formatFileSize(bytes) {
+    if (!bytes) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function docIcon(fileName) {
+    const ext = (fileName || '').split('.').pop().toLowerCase();
+    if (['pdf'].includes(ext)) return 'document-text-outline';
+    if (['doc', 'docx'].includes(ext)) return 'document-outline';
+    if (['xls', 'xlsx'].includes(ext)) return 'grid-outline';
+    if (['ppt', 'pptx'].includes(ext)) return 'easel-outline';
+    if (['zip', 'rar', '7z'].includes(ext)) return 'archive-outline';
+    if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext)) return 'musical-notes-outline';
+    return 'document-outline';
   }
 
   async function handleLocation() {
@@ -491,6 +603,24 @@ export default function ChatScreen({ navigation, route }) {
             {item.type === 'image' && item.mediaUrl && (
               <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
             )}
+            {item.type === 'gif' && item.gifUrl && (
+              <Image source={{ uri: item.gifUrl }} style={{ width: 200, height: 150, borderRadius: 8 }} resizeMode="cover" />
+            )}
+            {item.type === 'document' && (
+              <TouchableOpacity
+                style={styles.docRow}
+                onPress={() => item.mediaUrl && Linking.openURL(item.mediaUrl)}
+              >
+                <Ionicons name={docIcon(item.fileName)} size={28} color={isMine ? '#fff' : '#00A86B'} />
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Text style={[styles.docName, isMine && { color: '#fff' }]} numberOfLines={2}>{item.fileName || 'Document'}</Text>
+                  {item.fileSize ? (
+                    <Text style={[styles.docSize, isMine && { color: 'rgba(255,255,255,0.7)' }]}>{formatFileSize(item.fileSize)}</Text>
+                  ) : null}
+                </View>
+                <Ionicons name="download-outline" size={20} color={isMine ? '#fff' : '#8888A0'} />
+              </TouchableOpacity>
+            )}
             {(item.type === 'audio' || item.type === 'voice') && item.mediaUrl && (
               <TouchableOpacity style={styles.audioRow} onPress={() => playVoiceNote(item.id, item.mediaUrl)}>
                 <Ionicons
@@ -697,11 +827,14 @@ export default function ChatScreen({ navigation, route }) {
       )}
 
       <View style={styles.inputRow}>
-        <TouchableOpacity style={styles.iconBtn} onPress={handleImage}>
+        <TouchableOpacity style={styles.iconBtn} onPress={() => setShowAttachPicker(true)}>
           <Ionicons name="attach" size={24} color="#8888A0" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={handleLocation}>
-          <Ionicons name="location-outline" size={24} color="#8888A0" />
+        <TouchableOpacity style={styles.iconBtn} onPress={handleCamera}>
+          <Ionicons name="camera-outline" size={24} color="#8888A0" />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.gifBtn} onPress={() => setShowGifModal(true)}>
+          <Text style={styles.gifBtnText}>GIF</Text>
         </TouchableOpacity>
         <TransliteratingInput
           style={styles.textInput}
@@ -846,6 +979,13 @@ export default function ChatScreen({ navigation, route }) {
               <Ionicons name="timer-outline" size={20} color="#E8E8F0" />
               <Text style={styles.contextItemText}>Disappearing messages</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={() => { setShowMoreMenu(false); setShowGallery(true); }}
+            >
+              <Ionicons name="images-outline" size={20} color="#E8E8F0" />
+              <Text style={styles.contextItemText}>Media &amp; Files</Text>
+            </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -884,6 +1024,190 @@ export default function ChatScreen({ navigation, route }) {
             ))}
           </View>
         </TouchableOpacity>
+      </Modal>
+      {/* ── Attachment Picker Modal ─────────────────────────────────────── */}
+      <Modal
+        visible={showAttachPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAttachPicker(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowAttachPicker(false)}
+        >
+          <View style={styles.attachBox}>
+            <TouchableOpacity
+              style={styles.attachOption}
+              onPress={() => { setShowAttachPicker(false); handleImage(); }}
+            >
+              <View style={styles.attachIcon}><Ionicons name="image-outline" size={26} color="#00A86B" /></View>
+              <Text style={styles.attachLabel}>Photo / Video</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.attachOption}
+              onPress={() => { setShowAttachPicker(false); handleDocument(); }}
+            >
+              <View style={styles.attachIcon}><Ionicons name="document-outline" size={26} color="#00A86B" /></View>
+              <Text style={styles.attachLabel}>Document</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.attachOption}
+              onPress={() => { setShowAttachPicker(false); handleLocation(); }}
+            >
+              <View style={styles.attachIcon}><Ionicons name="location-outline" size={26} color="#00A86B" /></View>
+              <Text style={styles.attachLabel}>Location</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Document Preview Modal ──────────────────────────────────────── */}
+      <Modal
+        visible={showDocPreview}
+        transparent
+        animationType="slide"
+        onRequestClose={() => { setShowDocPreview(false); setPendingDoc(null); }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.docPreviewBox}>
+            <Text style={styles.docPreviewTitle}>Send Document?</Text>
+            <View style={styles.docPreviewRow}>
+              <Ionicons name={docIcon(pendingDoc?.name)} size={40} color="#00A86B" />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.docPreviewName} numberOfLines={3}>{pendingDoc?.name || 'Document'}</Text>
+                <Text style={styles.docPreviewSize}>{formatFileSize(pendingDoc?.size)}</Text>
+              </View>
+            </View>
+            <View style={styles.docPreviewBtns}>
+              <TouchableOpacity
+                style={[styles.docPreviewBtn, { backgroundColor: '#16213E' }]}
+                onPress={() => { setShowDocPreview(false); setPendingDoc(null); }}
+              >
+                <Text style={{ color: '#E8E8F0', fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.docPreviewBtn, { backgroundColor: '#00A86B' }]}
+                onPress={confirmSendDocument}
+              >
+                <Text style={{ color: '#fff', fontWeight: '600' }}>Send</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── GIF Search Modal ────────────────────────────────────────────── */}
+      <Modal
+        visible={showGifModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => { setShowGifModal(false); setGifQuery(''); setGifResults([]); }}
+      >
+        <View style={styles.gifModalOverlay}>
+          <View style={styles.gifModalBox}>
+            <View style={styles.gifModalHeader}>
+              <Text style={styles.gifModalTitle}>GIFs</Text>
+              <TouchableOpacity onPress={() => { setShowGifModal(false); setGifQuery(''); setGifResults([]); }}>
+                <Ionicons name="close" size={24} color="#8888A0" />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.gifSearchRow}>
+              <TextInput
+                style={styles.gifSearchInput}
+                placeholder="Search GIFs..."
+                placeholderTextColor="#8888A0"
+                value={gifQuery}
+                onChangeText={setGifQuery}
+                onSubmitEditing={() => searchGifs(gifQuery)}
+                returnKeyType="search"
+              />
+              <TouchableOpacity style={styles.gifSearchBtn} onPress={() => searchGifs(gifQuery)}>
+                <Ionicons name="search" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            {gifLoading ? (
+              <Text style={{ color: '#8888A0', textAlign: 'center', marginTop: 20 }}>Searching…</Text>
+            ) : (
+              <FlatList
+                data={gifResults}
+                keyExtractor={g => g.id}
+                numColumns={3}
+                renderItem={({ item: gif }) => (
+                  <TouchableOpacity onPress={() => sendGif(gif)} style={{ margin: 2 }}>
+                    <Image
+                      source={{ uri: gif.images.fixed_height_small.url }}
+                      style={{ width: windowWidth / 3 - 8, height: 100, borderRadius: 4 }}
+                      resizeMode="cover"
+                    />
+                  </TouchableOpacity>
+                )}
+                contentContainerStyle={{ paddingBottom: 16 }}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── Media Gallery Modal ─────────────────────────────────────────── */}
+      <Modal
+        visible={showGallery}
+        animationType="slide"
+        transparent={false}
+        onRequestClose={() => setShowGallery(false)}
+      >
+        <View style={styles.galleryRoot}>
+          <View style={styles.galleryHeader}>
+            <Text style={styles.galleryTitle}>Media &amp; Files</Text>
+            <TouchableOpacity onPress={() => setShowGallery(false)}>
+              <Ionicons name="close" size={24} color="#E8E8F0" />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={messages.filter(m => m.type === 'image' || m.type === 'video' || m.type === 'gif')}
+            keyExtractor={m => m.id}
+            numColumns={3}
+            renderItem={({ item: m }) => {
+              const imgUri = m.type === 'gif' ? m.gifUrl : m.mediaUrl;
+              return (
+                <TouchableOpacity
+                  style={{ width: windowWidth / 3 - 2, height: windowWidth / 3 - 2, margin: 1 }}
+                  onPress={() => setGalleryItem(m)}
+                >
+                  <Image source={{ uri: imgUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  {m.type === 'video' && (
+                    <View style={styles.galleryPlayOverlay}>
+                      <Ionicons name="play-circle" size={36} color="rgba(255,255,255,0.85)" />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            }}
+            contentContainerStyle={{ padding: 1 }}
+          />
+        </View>
+      </Modal>
+
+      {/* ── Full-screen image viewer ────────────────────────────────────── */}
+      <Modal
+        visible={!!galleryItem}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGalleryItem(null)}
+      >
+        <View style={styles.fullscreenModal}>
+          <TouchableOpacity style={styles.fullscreenClose} onPress={() => setGalleryItem(null)}>
+            <Ionicons name="close" size={28} color="#fff" />
+          </TouchableOpacity>
+          {galleryItem && (
+            <Image
+              source={{ uri: galleryItem.type === 'gif' ? galleryItem.gifUrl : galleryItem.mediaUrl }}
+              style={styles.fullscreenImage}
+              resizeMode="contain"
+            />
+          )}
+        </View>
       </Modal>
     </KeyboardAvoidingView>
   );
@@ -1055,4 +1379,81 @@ const styles = StyleSheet.create({
   forwardItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
   forwardAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   forwardItemName: { fontSize: 15, color: '#E8E8F0', flex: 1 },
+
+  // GIF button
+  gifBtn: {
+    paddingHorizontal: 7, paddingVertical: 4,
+    borderRadius: 6, backgroundColor: '#16213E',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.4)',
+    justifyContent: 'center', alignItems: 'center',
+    marginVertical: 4,
+  },
+  gifBtnText: { fontSize: 11, fontWeight: 'bold', color: '#00A86B' },
+
+  // Attachment picker
+  attachBox: {
+    backgroundColor: '#1A1A2E', borderRadius: 16,
+    padding: 20, width: 280,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
+    flexDirection: 'row', justifyContent: 'space-around',
+  },
+  attachOption: { alignItems: 'center', gap: 6 },
+  attachIcon: {
+    width: 52, height: 52, borderRadius: 26,
+    backgroundColor: '#16213E', justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
+  },
+  attachLabel: { fontSize: 11, color: '#8888A0', textAlign: 'center' },
+
+  // Document row in message
+  docRow: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: 8,
+    padding: 10, marginBottom: 4, minWidth: 160,
+  },
+  docName: { fontSize: 13, color: '#E8E8F0', fontWeight: '600' },
+  docSize: { fontSize: 11, color: '#8888A0', marginTop: 2 },
+
+  // Document preview modal
+  docPreviewBox: {
+    backgroundColor: '#1A1A2E', borderRadius: 16,
+    padding: 20, width: 300,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
+  },
+  docPreviewTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 16 },
+  docPreviewRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+  docPreviewName: { fontSize: 14, color: '#E8E8F0', fontWeight: '600' },
+  docPreviewSize: { fontSize: 12, color: '#8888A0', marginTop: 4 },
+  docPreviewBtns: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end' },
+  docPreviewBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
+
+  // GIF modal
+  gifModalOverlay: { flex: 1, backgroundColor: '#0D0D1A', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44 },
+  gifModalBox: { flex: 1 },
+  gifModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
+  gifModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  gifSearchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
+  gifSearchInput: {
+    flex: 1, backgroundColor: '#16213E', borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, color: '#E8E8F0',
+  },
+  gifSearchBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+
+  // Gallery
+  galleryRoot: { flex: 1, backgroundColor: '#0D0D1A' },
+  galleryHeader: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingHorizontal: 16, paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    paddingBottom: 12,
+  },
+  galleryTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  galleryPlayOverlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    justifyContent: 'center', alignItems: 'center',
+  },
+
+  // Fullscreen viewer
+  fullscreenModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
+  fullscreenClose: { position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, right: 16, zIndex: 10, padding: 8 },
+  fullscreenImage: { width: '100%', height: '80%' },
 });
