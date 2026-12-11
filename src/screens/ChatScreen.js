@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, FlatList, TextInput, TouchableOpacity,
+  View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
   Alert, Linking, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,12 +14,15 @@ import * as Location from 'expo-location';
 import { listenMessages, sendMessage, markAsRead } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
+import { useLanguage } from '../i18n/LanguageContext';
+import TransliteratingInput from '../i18n/TransliteratingInput';
 
 const GOOGLE_MAPS_API_KEY = 'AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE';
 
 export default function ChatScreen({ navigation, route }) {
   const { chatId, chatName, contactUid, hasUnread } = route.params || {};
   const { user } = useAuth();
+  const { locale } = useLanguage();
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [recording, setRecording] = useState(null);
@@ -265,10 +269,10 @@ export default function ChatScreen({ navigation, route }) {
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <StatusBar barStyle="light-content" backgroundColor="#005c38" />
-      <View style={styles.header}>
+      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
+      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
+          <Ionicons name="arrow-back" size={24} color="#003d20" />
         </TouchableOpacity>
         <View style={styles.headerAvatar}>
           <Text style={styles.headerAvatarText}>{chatName?.charAt(0).toUpperCase() || '?'}</Text>
@@ -282,7 +286,7 @@ export default function ChatScreen({ navigation, route }) {
             callerName: user?.displayName || 'User', isCallee: false,
           })}
         >
-          <Ionicons name="call-outline" size={22} color="#fff" />
+          <Ionicons name="call-outline" size={22} color="#003d20" />
         </TouchableOpacity>
         <TouchableOpacity
           style={{ marginLeft: 16 }}
@@ -292,9 +296,9 @@ export default function ChatScreen({ navigation, route }) {
             callerName: user?.displayName || 'User', isCallee: false,
           })}
         >
-          <Ionicons name="videocam-outline" size={22} color="#fff" />
+          <Ionicons name="videocam-outline" size={22} color="#003d20" />
         </TouchableOpacity>
-      </View>
+      </LinearGradient>
 
       <FlatList
         ref={flatRef}
@@ -322,13 +326,16 @@ export default function ChatScreen({ navigation, route }) {
         <TouchableOpacity style={styles.iconBtn} onPress={handleLocation}>
           <Ionicons name="location-outline" size={24} color="#666" />
         </TouchableOpacity>
-        <TextInput
+        <TransliteratingInput
           style={styles.textInput}
           placeholder="Message..."
-          placeholderTextColor="#aaa"
+          placeholderTextColor="#8888A0"
           value={text}
           onChangeText={setText}
           multiline
+          lang={locale}
+          autoCorrect={true}
+          keyboardType="default"
         />
         {text.trim() ? (
           <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
@@ -349,9 +356,8 @@ export default function ChatScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A0A0A' },
+  root: { flex: 1, backgroundColor: '#0D0D1A' },
   header: {
-    backgroundColor: '#008751',
     flexDirection: 'row',
     alignItems: 'center',
     paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
@@ -361,19 +367,19 @@ const styles = StyleSheet.create({
   },
   headerAvatar: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: 'rgba(0,56,32,0.2)',
     justifyContent: 'center', alignItems: 'center',
   },
-  headerAvatarText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
-  headerName: { color: '#fff', fontSize: 16, fontWeight: '600', flex: 1 },
+  headerAvatarText: { color: '#003d20', fontWeight: 'bold', fontSize: 16 },
+  headerName: { color: '#003d20', fontSize: 16, fontWeight: '600', flex: 1 },
   msgRow: { marginBottom: 2 },
   msgRowRight: { alignItems: 'flex-end' },
   msgRowLeft: { alignItems: 'flex-start' },
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, paddingBottom: 6 },
-  bubbleMine: { backgroundColor: '#008751', borderBottomRightRadius: 2 },
-  bubbleOther: { backgroundColor: '#1C1C1C', borderBottomLeftRadius: 2, elevation: 1 },
-  msgText: { fontSize: 15, color: '#E8E8E8', lineHeight: 20 },
-  msgTime: { fontSize: 10, color: '#8E8E8E', marginTop: 3 },
+  bubbleMine: { backgroundColor: '#00A86B', borderBottomRightRadius: 2 },
+  bubbleOther: { backgroundColor: '#1E2A3A', borderBottomLeftRadius: 2, elevation: 4, borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)', shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  msgText: { fontSize: 15, color: '#E8E8F0', lineHeight: 20 },
+  msgTime: { fontSize: 10, color: '#8888A0', marginTop: 3 },
   msgMetaRow: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     alignSelf: 'flex-end', marginTop: 3,
@@ -382,32 +388,32 @@ const styles = StyleSheet.create({
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
   mapImage: { width: 200, height: 120, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  audioDur: { fontSize: 14, color: '#B0B0B0' },
+  audioDur: { fontSize: 14, color: '#8888A0' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  locationText: { fontSize: 12, color: '#B0B0B0', flex: 1 },
-  locationHint: { fontSize: 11, color: '#8E8E8E', marginTop: 2 },
+  locationText: { fontSize: 12, color: '#8888A0', flex: 1 },
+  locationHint: { fontSize: 11, color: '#8888A0', marginTop: 2 },
   recBar: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#1C1C1C',
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E',
     paddingHorizontal: 16, paddingVertical: 10, gap: 10,
-    borderTopWidth: 1, borderTopColor: '#2C2C2C',
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ff4444' },
-  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8E8E8' },
+  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8E8F0' },
   recStop: { padding: 4 },
   inputRow: {
-    flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#1C1C1C',
+    flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#0D0D1A',
     paddingHorizontal: 8, paddingVertical: 8,
-    borderTopWidth: 1, borderTopColor: '#2C2C2C', gap: 6,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)', gap: 6,
   },
   iconBtn: { padding: 8 },
   textInput: {
-    flex: 1, backgroundColor: '#2C2C2C', borderRadius: 20,
+    flex: 1, backgroundColor: '#16213E', borderRadius: 20,
     paddingHorizontal: 14, paddingVertical: 10, fontSize: 15,
-    maxHeight: 100, color: '#E8E8E8',
+    maxHeight: 100, color: '#E8E8F0',
   },
   sendBtn: {
     width: 42, height: 42, borderRadius: 21,
-    backgroundColor: '#008751',
+    backgroundColor: '#00A86B',
     justifyContent: 'center', alignItems: 'center',
   },
 });

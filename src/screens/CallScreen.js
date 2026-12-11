@@ -4,9 +4,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../services/callService';
 import { useAuth } from '../hooks/useAuth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { playRingback, stopRingtone } from '../services/ringtone';
+import { playRingback, playRingtone, stopRingtone } from '../services/ringtone';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let RTCView = null;
 try {
@@ -26,6 +27,23 @@ export default function CallScreen({ navigation, route }) {
   const [remoteStream, setRemoteStream] = useState(null);
   const [callError, setCallError] = useState(null);
   const timerRef = useRef(null);
+  const missedWrittenRef = useRef(false);
+
+  async function writeMissedCall() {
+    if (missedWrittenRef.current) return;
+    missedWrittenRef.current = true;
+    try {
+      await addDoc(collection(db, 'missedCalls'), {
+        callId: callId || null,
+        callerId: callerId || null,
+        calleeId: calleeId || null,
+        callerName: callerName || callerId || 'Unknown',
+        timestamp: serverTimestamp(),
+        seen: false,
+        seenBy: [],
+      });
+    } catch (_) {}
+  }
 
   useEffect(() => {
     if (!user?.uid || !callId) return;
@@ -42,6 +60,9 @@ export default function CallScreen({ navigation, route }) {
       },
       onStateChange: status => {
         if (!cancelled && ['ended', 'declined', 'missed'].includes(status)) {
+          if (isCallee && !connected && status === 'missed') {
+            writeMissedCall();
+          }
           stopRingtone();
           cleanup();
           navigation.goBack();
@@ -49,20 +70,43 @@ export default function CallScreen({ navigation, route }) {
       },
     };
 
-    if (isCallee) {
-      answerCall(callId, user.uid, callbacks).catch(err => {
-        if (!cancelled) setCallError(err.message);
-      });
-    } else {
-      // Caller hears ringback while waiting
-      playRingback().catch(() => {});
-      startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
-        if (!cancelled) {
-          stopRingtone();
-          setCallError(err.message);
-        }
-      });
-    }
+    (async () => {
+      try {
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: true,
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: true,
+          playThroughEarpieceAndroid: false,
+          shouldDuckAndroid: false,
+        });
+      } catch (_) {}
+
+      if (isCallee) {
+        // Receiver hears their chosen ringtone
+        let ring = 'classic_ring';
+        try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
+        playRingtone(ring).catch(() => {});
+        // If not answered within 30s, record as missed
+        const missedTimeout = setTimeout(() => {
+          if (!cancelled && !connected) {
+            writeMissedCall();
+          }
+        }, 30000);
+        answerCall(callId, user.uid, callbacks).catch(err => {
+          clearTimeout(missedTimeout);
+          if (!cancelled) { stopRingtone(); setCallError(err.message); }
+        });
+      } else {
+        // Caller hears distinct ringback (dum-dum pulse)
+        playRingback().catch(() => {});
+        startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
+          if (!cancelled) {
+            stopRingtone();
+            setCallError(err.message);
+          }
+        });
+      }
+    })();
 
     // Listen for call status changes
     const unsub = onSnapshot(doc(db, 'calls', callId), snap => {
@@ -73,6 +117,10 @@ export default function CallScreen({ navigation, route }) {
         if (!connected) setConnected(true);
       }
       if (['ended', 'declined', 'missed'].includes(status)) {
+        // If callee never connected, record missed call
+        if (isCallee && !connected) {
+          writeMissedCall();
+        }
         stopRingtone();
         cleanup();
         navigation.goBack();
@@ -92,14 +140,6 @@ export default function CallScreen({ navigation, route }) {
     }
     return () => clearInterval(timerRef.current);
   }, [connected]);
-
-  useEffect(() => {
-    Audio.setAudioModeAsync({
-      allowsRecordingIOS: false,
-      playsInSilentModeIOS: true,
-      playThroughEarpieceAndroid: !speaker,
-    }).catch(() => {});
-  }, [speaker]);
 
   function cleanup() {
     clearInterval(timerRef.current);
@@ -135,7 +175,7 @@ export default function CallScreen({ navigation, route }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#1a2a1a" />
+      <StatusBar barStyle="light-content" backgroundColor="#0D0D1A" />
 
       {isVideo && RTCView && remoteStreamURL ? (
         <>
@@ -186,7 +226,19 @@ export default function CallScreen({ navigation, route }) {
 
         <TouchableOpacity
           style={[styles.ctrlBtn, speaker && styles.ctrlBtnActive]}
-          onPress={() => setSpeaker(!speaker)}
+          onPress={async () => {
+            const next = !speaker;
+            setSpeaker(next);
+            try {
+              await Audio.setAudioModeAsync({
+                allowsRecordingIOS: true,
+                playsInSilentModeIOS: true,
+                staysActiveInBackground: true,
+                playThroughEarpieceAndroid: !next,
+                shouldDuckAndroid: false,
+              });
+            } catch (_) {}
+          }}
         >
           <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={24} color="#fff" />
           <Text style={styles.ctrlLabel}>Speaker</Text>
@@ -198,13 +250,13 @@ export default function CallScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#1a2a1a', justifyContent: 'space-between' },
-  info: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingTop: 60 },
-  avatar: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  root: { flex: 1, backgroundColor: '#0D0D1A', justifyContent: 'space-between' },
+  info: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingTop: 60, backgroundColor: '#1A1A2E', borderRadius: 24, margin: 16 },
+  avatar: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#fff', fontSize: 40, fontWeight: 'bold' },
-  name: { color: '#fff', fontSize: 26, fontWeight: 'bold', textAlign: 'center' },
-  status: { color: 'rgba(255,255,255,0.7)', fontSize: 16 },
-  callType: { color: 'rgba(255,255,255,0.5)', fontSize: 13 },
+  name: { color: '#E8E8F0', fontSize: 26, fontWeight: 'bold', textAlign: 'center' },
+  status: { color: 'rgba(232,232,240,0.7)', fontSize: 16 },
+  callType: { color: 'rgba(232,232,240,0.5)', fontSize: 13 },
   remoteVideo: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
   localVideo: {
     position: 'absolute', top: 60, right: 16,
@@ -215,6 +267,6 @@ const styles = StyleSheet.create({
   controlsVideo: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   ctrlBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
   ctrlBtnActive: { backgroundColor: 'rgba(255,255,255,0.35)' },
-  ctrlLabel: { color: '#fff', fontSize: 10, marginTop: 4 },
+  ctrlLabel: { color: '#E8E8F0', fontSize: 10, marginTop: 4 },
   endBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
 });

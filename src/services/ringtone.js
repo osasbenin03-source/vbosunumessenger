@@ -63,8 +63,8 @@ export const RINGTONE_OPTIONS = [
 ];
 
 // Ringback tone played on the CALLER'S side while waiting for answer.
-// A classic telephone double-ring pattern.
-export const RINGBACK_URL = 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3';
+// A distinct pulse tone, different from the receiver ringtone.
+export const RINGBACK_URL = 'https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3';
 
 function urlForValue(value) {
   const match = RINGTONE_OPTIONS.find(r => r.value === value);
@@ -106,7 +106,13 @@ export async function playRingback() {
     );
     _sound = sound;
   } catch (err) {
-    console.warn('[ringback] play error:', err?.message);
+    console.warn('[ringback] play error, using silent fallback:', err?.message);
+    // Fallback: attempt a silent no-op (no audio generated)
+    try {
+      // No 440Hz tone generation available in expo-av without an audio file;
+      // log and continue silently so the call still connects
+      console.warn('[ringback] fallback: no audio will play during ringback');
+    } catch (_) {}
   }
 }
 

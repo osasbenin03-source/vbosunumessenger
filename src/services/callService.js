@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { sendCallPushNotification } from './notificationService';
+import { Audio } from 'expo-av';
 
 // react-native-webrtc only exists on native platforms. On web, fall back to
 // the browser globals (if any) so the module still loads during web export.
@@ -13,6 +14,7 @@ try {
 } catch (_) {
   WebRTC = {};
 }
+const MediaStream = WebRTC.MediaStream || (typeof window !== 'undefined' && window.MediaStream);
 
 const RTCPeerConnection = WebRTC.RTCPeerConnection
   || (typeof window !== 'undefined' && window.RTCPeerConnection);
@@ -24,6 +26,20 @@ const mediaDevices = WebRTC.mediaDevices
   || (typeof navigator !== 'undefined' && navigator.mediaDevices);
 
 const METERED_TURN_URL = 'https://9jamessenger.metered.live/api/v1/turn/credentials?apiKey=vsl842MrogMnE-JPF1jQsluy6WaZtioEG6sAyTvC5yMYiPaP';
+
+export async function setCallAudioMode() {
+  try {
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: false,
+      playsInSilentModeIOS: true,
+      staysActiveInBackground: true,
+      shouldDuckAndroid: false,
+      playThroughEarpieceAndroid: false,
+    });
+  } catch (err) {
+    console.warn('[callService] setCallAudioMode error:', err?.message);
+  }
+}
 
 let meteredIceServers = null;
 
@@ -95,8 +111,19 @@ async function createPeer(callbacks) {
   const iceServers = await getIceServers();
   const peer = new RTCPeerConnection({ iceServers });
   peer.ontrack = e => {
-    remoteStream = e.streams[0] || e.stream;
-    callbacks.onRemoteStream?.(remoteStream);
+    if (e.streams && e.streams[0]) {
+      remoteStream = e.streams[0];
+    } else if (e.track) {
+      if (!remoteStream) {
+        remoteStream = MediaStream ? new MediaStream([e.track]) : null;
+      } else {
+        try { remoteStream.addTrack(e.track); } catch (_) {}
+      }
+    }
+    if (remoteStream) {
+      remoteStream.getAudioTracks().forEach(t => { t.enabled = true; });
+      callbacks.onRemoteStream?.(remoteStream);
+    }
   };
   return peer;
 }
@@ -107,6 +134,7 @@ async function acquireLocalStream(callType) {
     video: callType === 'video' ? { facingMode: 'user' } : false,
   });
   localStream = stream;
+  stream.getAudioTracks().forEach(t => { t.enabled = true; });
   return stream;
 }
 
@@ -128,6 +156,7 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
+  await setCallAudioMode();
 
   await setDoc(doc(db, 'calls', callId), {
     callerId, callerName: callerName || callerId, calleeId,
@@ -191,6 +220,17 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
       const snap = await getDoc(doc(db, 'calls', callId));
       if (snap.data()?.status === 'ringing') {
         await updateDoc(doc(db, 'calls', callId), { status: 'missed', endedAt: serverTimestamp() });
+        try {
+          await addDoc(collection(db, 'missedCalls'), {
+            callId,
+            callerId,
+            calleeId,
+            callerName: callerName || callerId,
+            callType: callType || 'voice',
+            missedAt: serverTimestamp(),
+            seenBy: [],
+          });
+        } catch (_) {}
       }
     } catch (_) {}
   }, 45000);
@@ -219,6 +259,7 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
   await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
+  await setCallAudioMode();
 
   await updateDoc(doc(db, 'calls', callId), {
     answer: { type: answer.type, sdp: answer.sdp },

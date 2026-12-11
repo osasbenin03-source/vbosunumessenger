@@ -4,11 +4,11 @@ import {
   StyleSheet, StatusBar, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { searchContacts } from '../services/contactsService';
 import { getOrCreateChat } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
-
 export default function ContactsScreen({ navigation }) {
   const { user } = useAuth();
   const { t } = useLanguage();
@@ -58,13 +58,13 @@ export default function ContactsScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#005c38" />
-      <View style={styles.header}>
+      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
+      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
+          <Ionicons name="arrow-back" size={24} color="#003d20" />
         </TouchableOpacity>
         <Text style={styles.title}>{t('newChat')}</Text>
-      </View>
+      </LinearGradient>
 
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#888" style={{ marginRight: 8 }} />
@@ -141,27 +141,27 @@ export default function ContactsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A0A0A' },
-  header: { backgroundColor: '#008751', flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 14, gap: 12 },
+  root: { flex: 1, backgroundColor: '#0D0D1A' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 14, gap: 12 },
   backBtn: { padding: 4 },
-  title: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1C1C1C', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  searchInput: { flex: 1, fontSize: 15, color: '#E8E8E8' },
+  title: { color: '#003d20', fontSize: 18, fontWeight: 'bold' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  searchInput: { flex: 1, fontSize: 15, color: '#E8E8F0' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 16, gap: 8 },
-  loadingText: { color: '#8E8E8E', fontSize: 14 },
+  loadingText: { color: '#8888A0', fontSize: 14 },
   empty: { alignItems: 'center', padding: 32 },
-  emptyText: { fontSize: 16, fontWeight: '600', color: '#E8E8E8' },
-  emptyHint: { fontSize: 13, color: '#8E8E8E', marginTop: 4 },
+  emptyText: { fontSize: 16, fontWeight: '600', color: '#E8E8F0' },
+  emptyHint: { fontSize: 13, color: '#8888A0', marginTop: 4 },
   hint: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
-  hintText: { fontSize: 14, color: '#8E8E8E', textAlign: 'center', paddingHorizontal: 32 },
-  resultItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
+  hintText: { fontSize: 14, color: '#8888A0', textAlign: 'center', paddingHorizontal: 32 },
+  resultItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#1A1A2E', elevation: 4, shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8 },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: '600', color: '#E8E8E8' },
-  phone: { fontSize: 12, color: '#8E8E8E', marginTop: 2 },
+  name: { fontSize: 15, fontWeight: '600', color: '#E8E8F0' },
+  phone: { fontSize: 12, color: '#8888A0', marginTop: 2 },
   actions: { flexDirection: 'row', gap: 8 },
-  chatBtn: { padding: 8, borderRadius: 20, backgroundColor: '#1C2E24' },
-  callBtn: { padding: 8, borderRadius: 20, backgroundColor: '#1C2E24' },
-  sep: { height: 1, backgroundColor: '#2C2C2C', marginLeft: 74 },
+  chatBtn: { padding: 8, borderRadius: 20, backgroundColor: 'rgba(0,168,107,0.1)' },
+  callBtn: { padding: 8, borderRadius: 20, backgroundColor: 'rgba(0,168,107,0.1)' },
+  sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 74 },
 });

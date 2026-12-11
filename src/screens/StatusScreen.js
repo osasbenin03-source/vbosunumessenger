@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, StatusBar, TextInput, Alert, Image } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, StatusBar, Alert, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -7,6 +7,7 @@ import { collection, addDoc, query, where, orderBy, onSnapshot, serverTimestamp,
 import { db } from '../config/firebase';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
+import TransliteratingInput from '../i18n/TransliteratingInput';
 
 export default function StatusScreen({ navigation }) {
   const { user } = useAuth();
@@ -64,25 +65,25 @@ export default function StatusScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#005c38" />
-      <LinearGradient colors={['#008751', '#005c38']} style={styles.header}>
+      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
+      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
         <Text style={styles.headerTitle}>Status</Text>
         <View style={styles.headerActions}>
           <TouchableOpacity onPress={() => setComposing(true)}>
-            <Ionicons name="pencil-outline" size={22} color="#fff" />
+            <Ionicons name="pencil-outline" size={22} color="#003d20" />
           </TouchableOpacity>
           <TouchableOpacity onPress={postImageStatus} style={{ marginLeft: 16 }}>
-            <Ionicons name="camera-outline" size={22} color="#fff" />
+            <Ionicons name="camera-outline" size={22} color="#003d20" />
           </TouchableOpacity>
         </View>
       </LinearGradient>
 
       {composing && (
         <View style={styles.composer}>
-          <TextInput
+          <TransliteratingInput
             style={styles.composerInput}
             placeholder="What's happening?"
-            placeholderTextColor="#aaa"
+            placeholderTextColor="#8888A0"
             value={statusText}
             onChangeText={setStatusText}
             multiline
@@ -132,22 +133,22 @@ export default function StatusScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A0A0A' },
+  root: { flex: 1, backgroundColor: '#0D0D1A' },
   header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  headerTitle: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  headerTitle: { color: '#003d20', fontSize: 20, fontWeight: 'bold' },
   headerActions: { flexDirection: 'row' },
-  composer: { backgroundColor: '#1C1C1C', padding: 16, borderBottomWidth: 1, borderBottomColor: '#2C2C2C' },
-  composerInput: { fontSize: 16, minHeight: 60, color: '#E8E8E8' },
+  composer: { backgroundColor: '#1A1A2E', padding: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)' },
+  composerInput: { fontSize: 16, minHeight: 60, color: '#E8E8F0' },
   composerActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16, marginTop: 8 },
-  cancelBtn: { color: '#8E8E8E', fontSize: 15 },
-  postBtn: { backgroundColor: '#008751', paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20 },
+  cancelBtn: { color: '#8888A0', fontSize: 15 },
+  postBtn: { backgroundColor: '#00A86B', paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20 },
   postBtnText: { color: '#fff', fontWeight: '600' },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#008751', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#1C1C1C', letterSpacing: 0.5 },
-  emptySection: { fontSize: 13, color: '#8E8E8E', padding: 16 },
-  statusItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, borderBottomWidth: 1, borderBottomColor: '#2C2C2C' },
-  statusAvatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#008751' },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#00A86B', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#1A1A2E', letterSpacing: 0.5 },
+  emptySection: { fontSize: 13, color: '#8888A0', padding: 16 },
+  statusItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)', backgroundColor: '#0D0D1A' },
+  statusAvatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#00A86B' },
   statusAvatarText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
   statusInfo: { flex: 1 },
-  statusName: { fontSize: 15, fontWeight: '600', color: '#E8E8E8' },
-  statusText: { fontSize: 13, color: '#8E8E8E', marginTop: 2 },
+  statusName: { fontSize: 15, fontWeight: '600', color: '#E8E8F0' },
+  statusText: { fontSize: 13, color: '#8888A0', marginTop: 2 },
 });

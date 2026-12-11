@@ -28,6 +28,14 @@ export async function registerForPushNotifications(uid) {
 
     // Save token under field 'expoPushToken' on the user document
     await setDoc(doc(db, 'users', uid), { expoPushToken }, { merge: true });
+
+    try {
+      const nativeTokenData = await Notifications.getDevicePushTokenAsync();
+      if (nativeTokenData?.data) {
+        await setDoc(doc(db, 'users', uid), { fcmToken: nativeTokenData.data }, { merge: true });
+      }
+    } catch (_) {}
+
     return expoPushToken;
   } catch (err) {
     console.warn('[notifications] register error:', err?.message);
@@ -57,6 +65,7 @@ export async function sendPushNotification(pushToken, title, body, data = {}, ch
         data,
         channelId,
         priority: channelId === 'calls' ? 'high' : 'default',
+        ttl: channelId === 'calls' ? 60 : 300,
       }),
     });
   } catch (err) {
@@ -85,4 +94,42 @@ export async function sendCallPushNotification(pushToken, title, body, data = {}
     if (enabled === 'false') return;
   } catch (_) {}
   await sendPushNotification(pushToken, title, body, data, 'calls');
+}
+
+/**
+ * Listen for notification taps when the app is backgrounded/killed.
+ * Returns the subscription so the caller can remove it on unmount.
+ * @param {object} navigationRef - React Navigation ref
+ */
+export function addNotificationResponseListener(navigationRef) {
+  return Notifications.addNotificationResponseReceivedListener(response => {
+    const data = response.notification.request.content.data;
+    if (data?.type === 'incoming_call' && navigationRef?.current) {
+      navigationRef.current.navigate('Call', {
+        callId: data.callId,
+        callerName: data.callerName,
+        callerId: data.callerId,
+        calleeId: data.calleeId,
+        callType: data.callType || 'voice',
+        isCallee: true,
+      });
+    }
+  });
+}
+
+/**
+ * Set up a foreground notification handler (heads-up when app is open).
+ * Returns the subscription so the caller can remove it on unmount.
+ */
+export function addNotificationReceivedListener() {
+  return Notifications.addNotificationReceivedListener(notification => {
+    // Foreground handler: expo-notifications already shows an alert via
+    // the setNotificationHandler above. This listener is for any extra
+    // in-app handling (e.g. playing a custom sound, updating badges).
+    const data = notification.request.content.data;
+    if (data?.type === 'incoming_call') {
+      // The CallScreen is already opened by the listenForIncomingCalls Firestore
+      // listener when the app is foregrounded, so no extra navigation needed here.
+    }
+  });
 }

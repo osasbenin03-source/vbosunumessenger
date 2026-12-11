@@ -199,7 +199,7 @@ export default function AuthScreen() {
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Select Country</Text>
             <TouchableOpacity onPress={() => { setCountryModalVisible(false); setCountrySearch(''); }}>
-              <Ionicons name="close" size={24} color="#1a1a1a" />
+              <Ionicons name="close" size={24} color="#E8E8F0" />
             </TouchableOpacity>
           </View>
 
@@ -240,32 +240,32 @@ export default function AuthScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A0A0A' },
-  header: { backgroundColor: '#008751', paddingTop: 60, paddingBottom: 24, alignItems: 'center' },
+  root: { flex: 1, backgroundColor: '#0D0D1A' },
+  header: { backgroundColor: '#0D0D1A', paddingTop: 60, paddingBottom: 24, alignItems: 'center' },
   logo: { width: 120, height: 120, marginBottom: 10, resizeMode: 'contain' },
-  appName: { fontSize: 22, fontWeight: 'bold', color: '#fff' },
-  tagline: { fontSize: 12, color: 'rgba(255,255,255,0.8)', fontStyle: 'italic' },
+  appName: { fontSize: 22, fontWeight: 'bold', color: '#E8E8F0' },
+  tagline: { fontSize: 12, color: 'rgba(232,232,240,0.6)', fontStyle: 'italic' },
   form: { padding: 24 },
-  title: { fontSize: 20, fontWeight: 'bold', color: '#E8E8E8', marginBottom: 6 },
-  subtitle: { fontSize: 13, color: '#8E8E8E', marginBottom: 24 },
-  label: { fontSize: 13, fontWeight: '600', color: '#B0B0B0', marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: '#2C2C2C', borderRadius: 10, padding: 14, fontSize: 16, color: '#E8E8E8', marginBottom: 16, backgroundColor: '#1C1C1C' },
+  title: { fontSize: 20, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 6 },
+  subtitle: { fontSize: 13, color: '#8888A0', marginBottom: 24 },
+  label: { fontSize: 13, fontWeight: '600', color: '#8888A0', marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 10, padding: 14, fontSize: 16, color: '#E8E8F0', marginBottom: 16, backgroundColor: '#16213E' },
   phoneRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
-  countryBtn: { borderWidth: 1, borderColor: '#2C2C2C', borderRadius: 10, padding: 14, backgroundColor: '#1C1C1C' },
-  countryText: { fontSize: 16, color: '#E8E8E8', fontWeight: '600' },
-  btn: { backgroundColor: '#008751', borderRadius: 12, padding: 18, alignItems: 'center', marginTop: 8 },
+  countryBtn: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 10, padding: 14, backgroundColor: '#16213E' },
+  countryText: { fontSize: 16, color: '#E8E8F0', fontWeight: '600' },
+  btn: { backgroundColor: '#00A86B', borderRadius: 12, padding: 18, alignItems: 'center', marginTop: 8 },
   btnDisabled: { opacity: 0.6 },
   btnText: { color: '#fff', fontSize: 17, fontWeight: 'bold' },
-  hint: { marginTop: 20, fontSize: 12, color: '#8E8E8E', textAlign: 'center', lineHeight: 18 },
+  hint: { marginTop: 20, fontSize: 12, color: '#8888A0', textAlign: 'center', lineHeight: 18 },
   // Modal styles
-  modalRoot: { flex: 1, backgroundColor: '#0A0A0A' },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#2C2C2C' },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8E8' },
-  modalSearchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1C1C1C', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  modalSearchInput: { flex: 1, fontSize: 15, color: '#E8E8E8' },
+  modalRoot: { flex: 1, backgroundColor: '#0D0D1A' },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  modalSearchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#16213E', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  modalSearchInput: { flex: 1, fontSize: 15, color: '#E8E8F0' },
   countryRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
   countryFlag: { fontSize: 24, marginRight: 12 },
-  countryName: { flex: 1, fontSize: 15, color: '#E8E8E8' },
-  countryDial: { fontSize: 14, color: '#8E8E8E', fontWeight: '600' },
-  rowSep: { height: 1, backgroundColor: '#2C2C2C', marginLeft: 56 },
+  countryName: { flex: 1, fontSize: 15, color: '#E8E8F0' },
+  countryDial: { fontSize: 14, color: '#8888A0', fontWeight: '600' },
+  rowSep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 56 },
 });
