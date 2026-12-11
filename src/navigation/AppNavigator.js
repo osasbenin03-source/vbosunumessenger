@@ -15,6 +15,7 @@ import StatusScreen from '../screens/StatusScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupChatScreen from '../screens/GroupChatScreen';
+import CallHistoryScreen from '../screens/CallHistoryScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -82,11 +83,16 @@ function MainTabs({ user }) {
             const icon = focused ? 'person' : 'person-outline';
             return <Ionicons name={icon} size={size} color={color} />;
           }
+          if (route.name === 'Calls') {
+            const icon = focused ? 'call' : 'call-outline';
+            return <Ionicons name={icon} size={size} color={color} />;
+          }
         },
       })}
     >
       <Tab.Screen name="Chats" component={ChatListScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
+      <Tab.Screen name="Calls" component={CallHistoryScreen} />
       <Tab.Screen name="Groups" component={GroupsStack} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
@@ -101,6 +107,7 @@ function MainStack({ user }) {
       <Stack.Screen name="GroupChat" component={GroupChatScreen} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="Call" component={CallScreen} />
+      <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
     </Stack.Navigator>
   );
 }

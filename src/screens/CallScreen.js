@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar, AppState } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
+import { Camera } from 'expo-camera';
+import * as Notifications from 'expo-notifications';
 import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../services/callService';
 import { useAuth } from '../hooks/useAuth';
 import { doc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
@@ -26,8 +28,15 @@ export default function CallScreen({ navigation, route }) {
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [callError, setCallError] = useState(null);
+
+  const isVideo = callType === 'video';
+  const [cameraOn, setCameraOn] = useState(isVideo);
+  const [frontCamera, setFrontCamera] = useState(true);
+
   const timerRef = useRef(null);
   const missedWrittenRef = useRef(false);
+  const notifIdRef = useRef(null);
+  const appStateRef = useRef(AppState.currentState);
 
   async function writeMissedCall() {
     if (missedWrittenRef.current) return;
@@ -45,6 +54,49 @@ export default function CallScreen({ navigation, route }) {
     } catch (_) {}
   }
 
+  // 2.3 — Background call notification
+  useEffect(() => {
+    if (!connected) return;
+
+    const displayName = callerName || route.params?.chatName || 'User';
+
+    const subscription = AppState.addEventListener('change', async nextState => {
+      const prev = appStateRef.current;
+      appStateRef.current = nextState;
+
+      if ((prev === 'active' || prev === 'inactive') && nextState === 'background') {
+        // App going to background during active call — post persistent notification
+        try {
+          const id = await Notifications.scheduleNotificationAsync({
+            content: {
+              title: 'Call in progress',
+              body: 'Tap to return to call with ' + displayName,
+              data: { type: 'active_call' },
+              sound: null,
+            },
+            trigger: null,
+          });
+          notifIdRef.current = id;
+        } catch (_) {}
+      } else if (nextState === 'active' && notifIdRef.current) {
+        // Returned to foreground — cancel the notification
+        try {
+          await Notifications.cancelScheduledNotificationAsync(notifIdRef.current);
+        } catch (_) {}
+        notifIdRef.current = null;
+      }
+    });
+
+    return () => {
+      subscription.remove();
+      // Cancel notification if call ends while in background
+      if (notifIdRef.current) {
+        Notifications.cancelScheduledNotificationAsync(notifIdRef.current).catch(() => {});
+        notifIdRef.current = null;
+      }
+    };
+  }, [connected]);
+
   useEffect(() => {
     if (!user?.uid || !callId) return;
     let cancelled = false;
@@ -55,7 +107,7 @@ export default function CallScreen({ navigation, route }) {
         if (!cancelled) {
           setRemoteStream(s);
           setConnected(true);
-          stopRingtone(); // stop ringback the moment remote audio arrives
+          stopRingtone();
         }
       },
       onStateChange: status => {
@@ -81,12 +133,17 @@ export default function CallScreen({ navigation, route }) {
         });
       } catch (_) {}
 
+      // 2.1 — Request camera permission before video call starts
+      if (isVideo) {
+        try {
+          await Camera.requestCameraPermissionsAsync();
+        } catch (_) {}
+      }
+
       if (isCallee) {
-        // Receiver hears their chosen ringtone
         let ring = 'classic_ring';
         try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
         playRingtone(ring).catch(() => {});
-        // If not answered within 30s, record as missed
         const missedTimeout = setTimeout(() => {
           if (!cancelled && !connected) {
             writeMissedCall();
@@ -97,7 +154,6 @@ export default function CallScreen({ navigation, route }) {
           if (!cancelled) { stopRingtone(); setCallError(err.message); }
         });
       } else {
-        // Caller hears distinct ringback (dum-dum pulse)
         playRingback().catch(() => {});
         startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
           if (!cancelled) {
@@ -108,16 +164,14 @@ export default function CallScreen({ navigation, route }) {
       }
     })();
 
-    // Listen for call status changes
     const unsub = onSnapshot(doc(db, 'calls', callId), snap => {
       if (!snap.exists()) return;
       const status = snap.data()?.status;
       if (status === 'active') {
-        stopRingtone(); // stop ringback when callee answers
+        stopRingtone();
         if (!connected) setConnected(true);
       }
       if (['ended', 'declined', 'missed'].includes(status)) {
-        // If callee never connected, record missed call
         if (isCallee && !connected) {
           writeMissedCall();
         }
@@ -165,11 +219,31 @@ export default function CallScreen({ navigation, route }) {
     }
   }
 
+  // 2.1 — Camera toggle
+  function toggleCamera() {
+    const next = !cameraOn;
+    setCameraOn(next);
+    if (localStream) {
+      localStream.getVideoTracks().forEach(t => { t.enabled = next; });
+    }
+  }
+
+  // 2.1 — Flip camera
+  function flipCamera() {
+    setFrontCamera(f => !f);
+    try {
+      if (localStream) {
+        localStream.getVideoTracks().forEach(t => {
+          if (t._switchCamera) t._switchCamera();
+        });
+      }
+    } catch (_) {}
+  }
+
   function formatTime(s) {
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   }
 
-  const isVideo = callType === 'video';
   const remoteStreamURL = remoteStream?.toURL?.() || remoteStream?.id;
   const localStreamURL = localStream?.toURL?.() || localStream?.id;
 
@@ -184,7 +258,7 @@ export default function CallScreen({ navigation, route }) {
             style={styles.remoteVideo}
             objectFit="cover"
           />
-          {localStreamURL && (
+          {localStreamURL && cameraOn && (
             <RTCView
               streamURL={localStreamURL}
               style={styles.localVideo}
@@ -220,9 +294,31 @@ export default function CallScreen({ navigation, route }) {
           <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
         </TouchableOpacity>
 
+        {/* 2.1 — Video-only controls */}
+        {isVideo && (
+          <TouchableOpacity
+            style={[styles.ctrlBtn, !cameraOn && styles.ctrlBtnActive]}
+            onPress={toggleCamera}
+          >
+            <Ionicons
+              name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'}
+              size={24}
+              color="#fff"
+            />
+            <Text style={styles.ctrlLabel}>{cameraOn ? 'Camera' : 'Camera off'}</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity style={styles.endBtn} onPress={handleEnd}>
           <Ionicons name="call" size={28} color="#fff" />
         </TouchableOpacity>
+
+        {isVideo && (
+          <TouchableOpacity style={styles.ctrlBtn} onPress={flipCamera}>
+            <Ionicons name="camera-reverse-outline" size={24} color="#fff" />
+            <Text style={styles.ctrlLabel}>Flip</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[styles.ctrlBtn, speaker && styles.ctrlBtnActive]}
@@ -243,7 +339,6 @@ export default function CallScreen({ navigation, route }) {
           <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={24} color="#fff" />
           <Text style={styles.ctrlLabel}>Speaker</Text>
         </TouchableOpacity>
-
       </View>
     </View>
   );
@@ -263,7 +358,7 @@ const styles = StyleSheet.create({
     width: 110, height: 160, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000',
   },
   hiddenAudio: { width: 1, height: 1, position: 'absolute', top: 0, left: 0 },
-  controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingBottom: 60, gap: 24 },
+  controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingBottom: 60, gap: 16 },
   controlsVideo: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   ctrlBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
   ctrlBtnActive: { backgroundColor: 'rgba(255,255,255,0.35)' },
