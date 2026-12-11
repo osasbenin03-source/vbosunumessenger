@@ -190,7 +190,7 @@ export default function SettingsScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{title}</Text>
               <TouchableOpacity onPress={() => { stopPreview(); onClose(); }}>
-                <Ionicons name="close" size={24} color="#333" />
+                <Ionicons name="close" size={24} color="#8E8E8E" />
               </TouchableOpacity>
             </View>
             {options.map(tone => (
@@ -404,7 +404,7 @@ export default function SettingsScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Language</Text>
               <TouchableOpacity onPress={() => { setLangSearch(''); setShowLangPicker(false); }}>
-                <Ionicons name="close" size={24} color="#333" />
+                <Ionicons name="close" size={24} color="#8E8E8E" />
               </TouchableOpacity>
             </View>
             <TextInput
@@ -424,7 +424,7 @@ export default function SettingsScreen({ navigation }) {
                 >
                   <View style={{flex: 1}}>
                     <Text style={[styles.toneName, selectedLanguage === item.code && styles.toneNameSelected]}>{item.name}</Text>
-                    {item.region ? <Text style={{fontSize: 12, color: '#888'}}>{item.region}</Text> : null}
+                    {item.region ? <Text style={{fontSize: 12, color: '#8E8E8E'}}>{item.region}</Text> : null}
                   </View>
                   {selectedLanguage === item.code && <Ionicons name="checkmark-circle" size={22} color="#008751" />}
                 </TouchableOpacity>
@@ -438,7 +438,7 @@ export default function SettingsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f5f5f5' },
+  root: { flex: 1, backgroundColor: '#0A0A0A' },
   header: {
     paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
     paddingBottom: 14,
@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
 
-  section: { backgroundColor: '#fff', marginBottom: 8, paddingTop: 8 },
+  section: { backgroundColor: '#1C1C1C', marginBottom: 8, paddingTop: 8 },
   sectionTitle: {
     fontSize: 12, fontWeight: '700', color: '#008751',
     paddingHorizontal: 16, paddingBottom: 6, letterSpacing: 0.5,
@@ -464,44 +464,44 @@ const styles = StyleSheet.create({
   profileAvatarText: { color: '#fff', fontSize: 28, fontWeight: 'bold' },
   profileInfo: { flex: 1 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  profileName: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a', flex: 1 },
+  profileName: { fontSize: 18, fontWeight: 'bold', color: '#E8E8E8', flex: 1 },
   editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   editBtnText: { fontSize: 14, color: '#008751' },
-  profilePhone: { fontSize: 14, color: '#666', marginTop: 4 },
+  profilePhone: { fontSize: 14, color: '#8E8E8E', marginTop: 4 },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   nameInput: {
     flex: 1, borderBottomWidth: 1, borderBottomColor: '#008751',
-    fontSize: 18, color: '#1a1a1a', paddingBottom: 4,
+    fontSize: 18, color: '#E8E8E8', paddingBottom: 4,
   },
 
   row: {
     flexDirection: 'row', alignItems: 'center',
     padding: 16, gap: 14,
-    borderTopWidth: 1, borderTopColor: '#f0f0f0',
+    borderTopWidth: 1, borderTopColor: '#2C2C2C',
   },
   rowRight: { flex: 1 },
-  rowText: { fontSize: 16, color: '#1a1a1a', flex: 1 },
-  rowLabel: { fontSize: 16, color: '#1a1a1a' },
-  rowSub: { fontSize: 12, color: '#888', marginTop: 1 },
+  rowText: { fontSize: 16, color: '#E8E8E8', flex: 1 },
+  rowLabel: { fontSize: 16, color: '#E8E8E8' },
+  rowSub: { fontSize: 12, color: '#8E8E8E', marginTop: 1 },
 
   // Modal
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalBox: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
+  modalBox: { backgroundColor: '#1C1C1C', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
   modalHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16,
   },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8E8' },
   toneRow: {
     flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
+    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#2C2C2C',
   },
-  toneName: { flex: 1, fontSize: 16, color: '#333' },
+  toneName: { flex: 1, fontSize: 16, color: '#B0B0B0' },
   toneNameSelected: { color: '#008751', fontWeight: '700' },
   doneBtn: { backgroundColor: '#008751', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 16 },
   doneBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
   langSearch: {
-    borderWidth: 1, borderColor: '#ddd', borderRadius: 10,
+    borderWidth: 1, borderColor: '#2C2C2C', borderRadius: 10,
     paddingHorizontal: 12, paddingVertical: 8, fontSize: 15,
-    color: '#1a1a1a', marginBottom: 12,
+    color: '#E8E8E8', marginBottom: 12, backgroundColor: '#2C2C2C',
   },
 });

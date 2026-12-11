@@ -251,7 +251,7 @@ export default function GroupChatScreen({ navigation, route }) {
             <View style={styles.infoHeader}>
               <Text style={styles.infoTitle}>{chatName || 'Group'}</Text>
               <TouchableOpacity onPress={() => setShowInfo(false)}>
-                <Ionicons name="close" size={24} color="#333" />
+                <Ionicons name="close" size={24} color="#8E8E8E" />
               </TouchableOpacity>
             </View>
             <Text style={styles.infoSubtitle}>{participants.length} member{participants.length !== 1 ? 's' : ''}</Text>
@@ -278,7 +278,7 @@ export default function GroupChatScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f5f5f5' },
+  root: { flex: 1, backgroundColor: '#0A0A0A' },
   header: { backgroundColor: '#008751', flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 12, paddingHorizontal: 12, gap: 10 },
   headerAvatar: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
   headerName: { color: '#fff', fontSize: 16, fontWeight: '600', flex: 1 },
@@ -288,30 +288,30 @@ const styles = StyleSheet.create({
   msgRowLeft: { alignItems: 'flex-start' },
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, paddingBottom: 6 },
   bubbleMine: { backgroundColor: '#008751', borderBottomRightRadius: 2 },
-  bubbleOther: { backgroundColor: '#fff', borderBottomLeftRadius: 2, elevation: 1 },
-  msgText: { fontSize: 15, color: '#1a1a1a', lineHeight: 20 },
-  msgTime: { fontSize: 10, color: '#888', marginTop: 3, alignSelf: 'flex-end' },
+  bubbleOther: { backgroundColor: '#1C1C1C', borderBottomLeftRadius: 2, elevation: 1 },
+  msgText: { fontSize: 15, color: '#E8E8E8', lineHeight: 20 },
+  msgTime: { fontSize: 10, color: '#8E8E8E', marginTop: 3, alignSelf: 'flex-end' },
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  audioDur: { fontSize: 14, color: '#333' },
+  audioDur: { fontSize: 14, color: '#B0B0B0' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  locationText: { fontSize: 13, color: '#333', flex: 1 },
-  locationHint: { fontSize: 11, color: '#888', marginTop: 2 },
-  recBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: '#eee' },
+  locationText: { fontSize: 13, color: '#B0B0B0', flex: 1 },
+  locationHint: { fontSize: 11, color: '#8E8E8E', marginTop: 2 },
+  recBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1C1C1C', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: '#2C2C2C' },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ff4444' },
-  recText: { flex: 1, fontSize: 14, fontWeight: '600' },
+  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8E8E8' },
   recStop: { padding: 4 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#fff', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#eee', gap: 6 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#1C1C1C', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#2C2C2C', gap: 6 },
   iconBtn: { padding: 8 },
-  textInput: { flex: 1, backgroundColor: '#f0f0f0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#1a1a1a' },
+  textInput: { flex: 1, backgroundColor: '#2C2C2C', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#E8E8E8' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
-  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  infoBox: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
+  infoBox: { backgroundColor: '#1C1C1C', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
   infoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  infoTitle: { fontSize: 18, fontWeight: 'bold', color: '#1a1a1a' },
-  infoSubtitle: { fontSize: 13, color: '#888', marginBottom: 16 },
+  infoTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8E8' },
+  infoSubtitle: { fontSize: 13, color: '#8E8E8E', marginBottom: 16 },
   memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
   memberAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#1565c0', justifyContent: 'center', alignItems: 'center' },
   memberAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  memberName: { fontSize: 15, color: '#1a1a1a' },
+  memberName: { fontSize: 15, color: '#E8E8E8' },
 });

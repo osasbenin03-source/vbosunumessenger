@@ -47,21 +47,7 @@
           "defaultChannel": "default",
           "sounds": [],
           "androidMode": "default",
-          "androidCollapsedTitle": "HowFar Messenger",
-          "channels": [
-            {
-              "name": "calls",
-              "importance": "max",
-              "sound": "default",
-              "vibrationPattern": [0, 250, 250, 250],
-              "lightColor": "#008751"
-            },
-            {
-              "name": "default",
-              "importance": "high",
-              "sound": "default"
-            }
-          ]
+          "androidCollapsedTitle": "HowFar Messenger"
         }
       ],
       "expo-contacts",
