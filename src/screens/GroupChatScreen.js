@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions,
+  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions, Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -10,7 +10,7 @@ import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
-import { getDoc, doc, updateDoc } from 'firebase/firestore';
+import { getDoc, doc, updateDoc, arrayRemove, arrayUnion } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { listenMessages, sendMessage, markAsRead, getParticipantNames, listenChatList } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
@@ -36,6 +36,18 @@ export default function GroupChatScreen({ navigation, route }) {
   const [participants, setParticipants] = useState([]);
   const flatRef = useRef(null);
   const timerRef = useRef(null);
+
+  // Admin controls state
+  const [admins, setAdmins] = useState([]);
+
+  // Group description state
+  const [groupDesc, setGroupDesc] = useState('');
+  const [editingDesc, setEditingDesc] = useState(false);
+
+  // Poll creation state
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState(['', '']);
 
   // Reply state
   const [replyTo, setReplyTo] = useState(null);
@@ -84,7 +96,7 @@ export default function GroupChatScreen({ navigation, route }) {
   const [linkPreviews, setLinkPreviews] = useState({});
   const fetchedLinks = useRef(new Set());
 
-  // Load participant names and disappearing setting
+  // Load participant names, disappearing setting, admins, and description
   useEffect(() => {
     if (!chatId) return;
     getDoc(doc(db, 'chats', chatId)).then(snap => {
@@ -93,6 +105,9 @@ export default function GroupChatScreen({ navigation, route }) {
       const p = d.participants || [];
       setParticipants(p);
       if (d.disappearing) setDisappearingSetting(d.disappearing);
+      if (d.description) setGroupDesc(d.description);
+      // admins live on the chats doc
+      setAdmins(d.admins || []);
       getParticipantNames(p).then(names => setMemberNames(names));
     }).catch(() => {});
   }, [chatId]);
@@ -438,6 +453,95 @@ export default function GroupChatScreen({ navigation, route }) {
     updateDoc(doc(db, 'chats', chatId), { disappearing: value }).catch(() => {});
   }
 
+  // ── Admin controls ────────────────────────────────────────────────────────
+
+  function handleRemoveMember(uid) {
+    Alert.alert('Remove member', `Remove ${memberNames[uid] || uid} from group?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove', style: 'destructive', onPress: () => {
+          updateDoc(doc(db, 'chats', chatId), { participants: arrayRemove(uid) }).catch(() => {});
+          setParticipants(prev => prev.filter(p => p !== uid));
+        },
+      },
+    ]);
+  }
+
+  function handleMakeAdmin(uid) {
+    updateDoc(doc(db, 'chats', chatId), { admins: arrayUnion(uid) }).catch(() => {});
+    setAdmins(prev => [...prev, uid]);
+  }
+
+  // ── Group description save ────────────────────────────────────────────────
+
+  function saveDescription() {
+    setEditingDesc(false);
+    updateDoc(doc(db, 'chats', chatId), { description: groupDesc }).catch(() => {});
+  }
+
+  // ── Invite link ───────────────────────────────────────────────────────────
+
+  function handleCopyInviteLink() {
+    const link = `Join my HowFar group: howfar://join/${chatId}`;
+    // Try native Clipboard (deprecated but available in RN 0.73 builds without expo-clipboard)
+    // fall back to Share sheet if Clipboard is not available
+    try {
+      if (Clipboard && typeof Clipboard.setString === 'function') {
+        Clipboard.setString(link);
+        Alert.alert('Link copied!', link);
+      } else {
+        Share.share({ message: link }).catch(() => {});
+      }
+    } catch (_) {
+      Share.share({ message: link }).catch(() => {});
+    }
+  }
+
+  function handleShareInviteLink() {
+    const link = `Join my HowFar group: howfar://join/${chatId}`;
+    Share.share({ message: link }).catch(() => {});
+  }
+
+  // ── Poll helpers ──────────────────────────────────────────────────────────
+
+  async function handleCreatePoll() {
+    const question = pollQuestion.trim();
+    const opts = pollOptions.map(o => o.trim()).filter(Boolean);
+    if (!question) return Alert.alert('Poll', 'Please enter a question');
+    if (opts.length < 2) return Alert.alert('Poll', 'Please enter at least 2 options');
+    setShowPollModal(false);
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    try {
+      await sendMessage(chatId, {
+        senderId: user.uid,
+        type: 'poll',
+        text: question,
+        question,
+        options: opts.map(t => ({ text: t, votes: [] })),
+      });
+    } catch (err) {
+      Alert.alert('Error', 'Could not create poll');
+    }
+  }
+
+  async function handlePollVote(item, optionIndex) {
+    if (!user?.uid) return;
+    const uid = user.uid;
+    const updatedOptions = item.options.map((opt, idx) => {
+      const votes = Array.isArray(opt.votes) ? [...opt.votes] : [];
+      if (idx === optionIndex) {
+        // Toggle: add if not present, remove if already voted
+        const hasVoted = votes.includes(uid);
+        return { ...opt, votes: hasVoted ? votes.filter(v => v !== uid) : [...votes, uid] };
+      }
+      // Remove vote from other options (single-choice)
+      return { ...opt, votes: votes.filter(v => v !== uid) };
+    });
+    const msgRef = doc(db, 'chats', chatId, 'messages', item.id);
+    updateDoc(msgRef, { options: updatedOptions }).catch(() => {});
+  }
+
   // ── Highlight text for search ─────────────────────────────────────────────
 
   function renderHighlightedText(content, style) {
@@ -577,6 +681,34 @@ export default function GroupChatScreen({ navigation, route }) {
                 </View>
                 <Text style={[styles.locationHint, isMine && { color: 'rgba(255,255,255,0.7)' }]}>Tap to view on map</Text>
               </TouchableOpacity>
+            )}
+            {item.type === 'poll' && item.options && (
+              <View style={styles.pollContainer}>
+                <Text style={[styles.pollQuestion, isMine && { color: '#fff' }]}>{item.question || item.text}</Text>
+                {item.options.map((opt, idx) => {
+                  const votes = Array.isArray(opt.votes) ? opt.votes : [];
+                  const totalVotes = item.options.reduce((sum, o) => sum + (Array.isArray(o.votes) ? o.votes.length : 0), 0);
+                  const myVote = votes.includes(user?.uid);
+                  const voteCount = votes.length;
+                  const pct = totalVotes > 0 ? voteCount / totalVotes : 0;
+                  return (
+                    <TouchableOpacity
+                      key={idx}
+                      style={[styles.pollOption, myVote && styles.pollOptionVoted]}
+                      onPress={() => handlePollVote(item, idx)}
+                    >
+                      <View style={styles.pollOptionBar}>
+                        <View style={[styles.pollOptionFill, { width: `${Math.round(pct * 100)}%` }]} />
+                        <Text style={[styles.pollOptionText, isMine && { color: '#fff' }]} numberOfLines={2}>{opt.text}</Text>
+                        <Text style={[styles.pollVoteCount, isMine && { color: 'rgba(255,255,255,0.7)' }]}>{voteCount}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+                <Text style={[styles.pollTotalVotes, isMine && { color: 'rgba(255,255,255,0.6)' }]}>
+                  {item.options.reduce((sum, o) => sum + (Array.isArray(o.votes) ? o.votes.length : 0), 0)} vote{item.options.reduce((sum, o) => sum + (Array.isArray(o.votes) ? o.votes.length : 0), 0) !== 1 ? 's' : ''}
+                </Text>
+              </View>
             )}
             {(item.type === 'text' || (!item.type)) && item.text ? (
               renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }])
@@ -772,6 +904,51 @@ export default function GroupChatScreen({ navigation, route }) {
                 <Ionicons name="close" size={24} color="#8888A0" />
               </TouchableOpacity>
             </View>
+
+            {/* Group Description */}
+            <View style={styles.descRow}>
+              {editingDesc && admins.includes(user?.uid) ? (
+                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TextInput
+                    style={styles.descInput}
+                    value={groupDesc}
+                    onChangeText={setGroupDesc}
+                    placeholder="Group description..."
+                    placeholderTextColor="#8888A0"
+                    multiline
+                    autoFocus
+                    onBlur={saveDescription}
+                  />
+                  <TouchableOpacity onPress={saveDescription} style={styles.descSaveBtn}>
+                    <Text style={{ color: '#00A86B', fontWeight: '600', fontSize: 13 }}>Save</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                  <Text style={styles.descText} numberOfLines={3}>
+                    {groupDesc || (admins.includes(user?.uid) ? 'Tap pencil to add description' : 'No description')}
+                  </Text>
+                  {admins.includes(user?.uid) && (
+                    <TouchableOpacity onPress={() => setEditingDesc(true)} style={{ padding: 2 }}>
+                      <Ionicons name="pencil-outline" size={16} color="#8888A0" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+
+            {/* Invite link buttons */}
+            <View style={styles.inviteRow}>
+              <TouchableOpacity style={styles.inviteBtn} onPress={handleCopyInviteLink}>
+                <Ionicons name="link-outline" size={16} color="#00A86B" />
+                <Text style={styles.inviteBtnText}>Copy invite link</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.inviteBtn} onPress={handleShareInviteLink}>
+                <Ionicons name="share-social-outline" size={16} color="#00A86B" />
+                <Text style={styles.inviteBtnText}>Share</Text>
+              </TouchableOpacity>
+            </View>
+
             <Text style={styles.infoSubtitle}>{participants.length} member{participants.length !== 1 ? 's' : ''}</Text>
             <ScrollView style={{ maxHeight: 320 }}>
               {participants.map(uid => (
@@ -781,10 +958,25 @@ export default function GroupChatScreen({ navigation, route }) {
                       {(memberNames[uid] || uid).charAt(0).toUpperCase()}
                     </Text>
                   </View>
-                  <Text style={styles.memberName}>
-                    {memberNames[uid] || uid}
-                    {uid === user?.uid ? ' (You)' : ''}
-                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.memberName}>
+                      {memberNames[uid] || uid}
+                      {uid === user?.uid ? ' (You)' : ''}
+                      {admins.includes(uid) ? ' 👑' : ''}
+                    </Text>
+                  </View>
+                  {admins.includes(user?.uid) && uid !== user?.uid && (
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {!admins.includes(uid) && (
+                        <TouchableOpacity onPress={() => handleMakeAdmin(uid)}>
+                          <Text style={styles.makeAdminBtn}>Admin</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity onPress={() => handleRemoveMember(uid)}>
+                        <Text style={styles.removeBtn}>Remove</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               ))}
             </ScrollView>
@@ -987,6 +1179,13 @@ export default function GroupChatScreen({ navigation, route }) {
               <View style={styles.attachIcon}><Ionicons name="location-outline" size={26} color="#00A86B" /></View>
               <Text style={styles.attachLabel}>Location</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.attachOption}
+              onPress={() => { setShowAttachPicker(false); setShowPollModal(true); }}
+            >
+              <View style={styles.attachIcon}><Ionicons name="stats-chart-outline" size={26} color="#00A86B" /></View>
+              <Text style={styles.attachLabel}>Poll</Text>
+            </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -1135,6 +1334,70 @@ export default function GroupChatScreen({ navigation, route }) {
               resizeMode="contain"
             />
           )}
+        </View>
+      </Modal>
+
+      {/* ── Poll Creation Modal ─────────────────────────────────────────── */}
+      <Modal
+        visible={showPollModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowPollModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.pollModalBox}>
+            <View style={styles.pollModalHeader}>
+              <Text style={styles.pollModalTitle}>Create Poll</Text>
+              <TouchableOpacity onPress={() => { setShowPollModal(false); setPollQuestion(''); setPollOptions(['', '']); }}>
+                <Ionicons name="close" size={24} color="#8888A0" />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.pollQuestionInput}
+              placeholder="Ask a question..."
+              placeholderTextColor="#8888A0"
+              value={pollQuestion}
+              onChangeText={setPollQuestion}
+              multiline
+            />
+            {pollOptions.map((opt, idx) => (
+              <TextInput
+                key={idx}
+                style={styles.pollOptionInput}
+                placeholder={`Option ${idx + 1}`}
+                placeholderTextColor="#8888A0"
+                value={opt}
+                onChangeText={val => {
+                  const updated = [...pollOptions];
+                  updated[idx] = val;
+                  setPollOptions(updated);
+                }}
+              />
+            ))}
+            {pollOptions.length < 4 && (
+              <TouchableOpacity
+                style={styles.pollAddOptionBtn}
+                onPress={() => setPollOptions(prev => [...prev, ''])}
+              >
+                <Ionicons name="add-circle-outline" size={18} color="#00A86B" />
+                <Text style={styles.pollAddOptionText}>Add option</Text>
+              </TouchableOpacity>
+            )}
+            <View style={styles.pollModalBtns}>
+              <TouchableOpacity
+                style={[styles.pollModalBtn, { backgroundColor: '#16213E' }]}
+                onPress={() => { setShowPollModal(false); setPollQuestion(''); setPollOptions(['', '']); }}
+              >
+                <Text style={{ color: '#E8E8F0', fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.pollModalBtn, { backgroundColor: '#00A86B' }]}
+                onPress={handleCreatePoll}
+              >
+                <Text style={{ color: '#fff', fontWeight: '600' }}>Create Poll</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
     </KeyboardAvoidingView>
@@ -1340,4 +1603,73 @@ const styles = StyleSheet.create({
   fullscreenModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
   fullscreenClose: { position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, right: 16, zIndex: 10, padding: 8 },
   fullscreenImage: { width: '100%', height: '80%' },
+
+  // Description
+  descRow: {
+    flexDirection: 'row', alignItems: 'flex-start',
+    marginBottom: 12, paddingBottom: 12,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  descText: { flex: 1, fontSize: 13, color: '#8888A0', lineHeight: 18 },
+  descInput: {
+    flex: 1, backgroundColor: '#16213E', borderRadius: 8,
+    paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, color: '#E8E8F0',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.4)', minHeight: 40,
+  },
+  descSaveBtn: { paddingHorizontal: 8, paddingVertical: 6 },
+
+  // Invite row
+  inviteRow: {
+    flexDirection: 'row', gap: 10, marginBottom: 14,
+    paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  inviteBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: '#16213E', borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: 8,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
+  },
+  inviteBtnText: { fontSize: 13, color: '#00A86B', fontWeight: '600' },
+
+  // Admin buttons in member row
+  makeAdminBtn: { fontSize: 12, color: '#00A86B', fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(0,168,107,0.12)', overflow: 'hidden' },
+  removeBtn: { fontSize: 12, color: '#ff4444', fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(255,68,68,0.1)', overflow: 'hidden' },
+
+  // Poll message
+  pollContainer: { minWidth: 180, maxWidth: 260 },
+  pollQuestion: { fontSize: 15, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 10 },
+  pollOption: {
+    marginBottom: 8, borderRadius: 8,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+  pollOptionVoted: { borderColor: '#00A86B', borderWidth: 2 },
+  pollOptionBar: { flexDirection: 'row', alignItems: 'center', minHeight: 36, position: 'relative' },
+  pollOptionFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,168,107,0.2)', borderRadius: 6 },
+  pollOptionText: { flex: 1, fontSize: 13, color: '#E8E8F0', paddingHorizontal: 10, paddingVertical: 8, zIndex: 1 },
+  pollVoteCount: { fontSize: 12, color: '#8888A0', paddingRight: 10, zIndex: 1, fontWeight: '600' },
+  pollTotalVotes: { fontSize: 11, color: '#8888A0', marginTop: 4, textAlign: 'right' },
+
+  // Poll creation modal
+  pollModalBox: {
+    backgroundColor: '#1A1A2E', borderRadius: 16,
+    padding: 20, width: 320,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
+  },
+  pollModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  pollModalTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8E8F0' },
+  pollQuestionInput: {
+    backgroundColor: '#16213E', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: '#E8E8F0',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)', marginBottom: 10, minHeight: 46,
+  },
+  pollOptionInput: {
+    backgroundColor: '#16213E', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, color: '#E8E8F0',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', marginBottom: 8,
+  },
+  pollAddOptionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 },
+  pollAddOptionText: { fontSize: 14, color: '#00A86B', fontWeight: '600' },
+  pollModalBtns: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end', marginTop: 14 },
+  pollModalBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
 });
