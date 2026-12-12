@@ -206,7 +206,10 @@ export default function GroupChatScreen({ navigation, route }) {
       const { status: s2 } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (s2 !== 'granted') return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.7 });
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      quality: 0.7,
+    });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -227,7 +230,10 @@ export default function GroupChatScreen({ navigation, route }) {
       const { status: s2 } = await ImagePicker.requestCameraPermissionsAsync();
       if (s2 !== 'granted') return;
     }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
     if (result.canceled) return;
     setUploading(true);
     try {

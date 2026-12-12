@@ -5,13 +5,23 @@ const SUPABASE_URL = Constants.expoConfig?.extra?.SUPABASE_URL || 'https://aospt
 const SUPABASE_ANON_KEY = Constants.expoConfig?.extra?.SUPABASE_ANON_KEY || 'sb_publishable_xIfu2Udz2lhalstVc9a5BA_Qp72gP69';
 const BUCKET = 'media';
 
-export async function uploadMedia(uri, type, folder = 'general') {
+function getExtension(uri, type) {
+  const cleanUri = String(uri || '').split('?')[0];
+  const match = cleanUri.match(/\.([a-z0-9]+)$/i);
+  if (match) return match[1].toLowerCase();
+  if (type === 'audio') return 'm4a';
+  if (type === 'image') return 'jpg';
+  if (type === 'video') return 'mp4';
+  return 'bin';
+}
+
+export async function uploadMedia(uri, type, folder = 'general', fileName = null) {
   // On Android, ImagePicker/DocumentPicker return content:// URIs.
   // FileSystem.uploadAsync needs a file:// URI — copy to cache first.
   let fileUri = uri;
   if (uri && uri.startsWith('content://')) {
     try {
-      const ext = type === 'audio' ? 'm4a' : (uri.split('.').pop()?.toLowerCase().split('?')[0] || (type === 'image' ? 'jpg' : 'mp4'));
+      const ext = getExtension(fileName || uri, type);
       const dest = `${FileSystem.cacheDirectory}upload_${Date.now()}.${ext}`;
       await FileSystem.copyAsync({ from: uri, to: dest });
       fileUri = dest;
@@ -24,7 +34,7 @@ export async function uploadMedia(uri, type, folder = 'general') {
   const info = await FileSystem.getInfoAsync(fileUri);
   if (!info.exists) throw new Error('File not found: ' + fileUri);
 
-  const ext = type === 'audio' ? 'm4a' : (fileUri.split('.').pop()?.toLowerCase().split('?')[0] || (type === 'image' ? 'jpg' : 'mp4'));
+  const ext = getExtension(fileName || fileUri, type);
   const filename = `${folder}/${Date.now()}.${ext}`;
 
   // URL format: .../storage/v1/object/<bucket>/<filename>
@@ -47,7 +57,7 @@ export async function uploadMedia(uri, type, folder = 'general') {
     contentType = 'application/octet-stream';
   }
 
-  const result = await FileSystem.uploadAsync(uploadUrl, uri, {
+  const result = await FileSystem.uploadAsync(uploadUrl, fileUri, {
     httpMethod: 'POST',
     uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
     headers: {

@@ -68,6 +68,31 @@ export const RINGTONE_OPTIONS = [
     url: 'https://assets.mixkit.co/active_storage/sfx/2317/2317-preview.mp3',
   },
   {
+    label: 'Vintage Telephone',
+    value: 'vintage_telephone',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2344/2344-preview.mp3',
+  },
+  {
+    label: 'Magic Chime',
+    value: 'magic_chime',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2976/2976-preview.mp3',
+  },
+  {
+    label: 'Office Ring',
+    value: 'office_ring',
+    url: 'https://assets.mixkit.co/active_storage/sfx/1359/1359-preview.mp3',
+  },
+  {
+    label: 'Waiting Ring',
+    value: 'waiting_ring',
+    url: 'https://assets.mixkit.co/active_storage/sfx/1357/1357-preview.mp3',
+  },
+  {
+    label: 'Toy Telephone',
+    value: 'toy_telephone',
+    url: 'https://assets.mixkit.co/active_storage/sfx/861/861-preview.mp3',
+  },
+  {
     // Upbeat — lively melodic ring
     label: 'Upbeat',
     value: 'upbeat',
@@ -86,9 +111,10 @@ export const RINGTONE_OPTIONS = [
   },
 ];
 
-// Ringback tone — the "dun...dun" sound the CALLER hears while waiting
-// Using the classic British double-ring cadence
-export const RINGBACK_URL = 'https://cdn.freesound.org/previews/144/144236_37876-lq.mp3';
+// Caller ringback — the familiar North American "dun...dun" cadence.
+// CC BY 3.0: Americanringback.wav by kwahmah_02, Freesound sound 249514.
+export const RINGBACK_URL =
+  'https://cdn.freesound.org/previews/249/249514_4486188-lq.mp3';
 
 function urlForValue(value) {
   const match = RINGTONE_OPTIONS.find(r => r.value === value);
@@ -133,7 +159,7 @@ export async function playRingback() {
         shouldDuckAndroid: false,
       });
       const { sound } = await Audio.Sound.createAsync(
-        { uri: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3' },
+        { uri: RINGBACK_URL },
         { shouldPlay: true, isLooping: false, volume: 0.7 }
       );
       _sound = sound;

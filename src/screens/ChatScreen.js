@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { Audio } from 'expo-av';
+import { Audio, Video } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -344,7 +344,10 @@ export default function ChatScreen({ navigation, route }) {
       const { status: s2 } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (s2 !== 'granted') return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.7 });
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      quality: 0.7,
+    });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -365,7 +368,10 @@ export default function ChatScreen({ navigation, route }) {
       const { status: s2 } = await ImagePicker.requestCameraPermissionsAsync();
       if (s2 !== 'granted') return;
     }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -400,7 +406,7 @@ export default function ChatScreen({ navigation, route }) {
     setShowDocPreview(false);
     setUploading(true);
     try {
-      const url = await uploadMedia(pendingDoc.uri, 'document', chatId);
+      const url = await uploadMedia(pendingDoc.uri, 'document', chatId, pendingDoc.name);
       await sendMessage(chatId, {
         senderId: user.uid, text: '', type: 'document',
         mediaUrl: url, fileName: pendingDoc.name,
@@ -662,7 +668,10 @@ export default function ChatScreen({ navigation, route }) {
       onPress: async () => {
         const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (status !== 'granted') return Alert.alert('Permission needed', 'Allow photo access');
-        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.8,
+        });
         if (result.canceled) return;
         const uri = result.assets[0].uri;
         setWallpaper(uri);
@@ -765,7 +774,7 @@ export default function ChatScreen({ navigation, route }) {
     }
     try {
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: 'Videos',
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
         videoMaxDuration: 60,
       });
       if (result.canceled) return;
@@ -849,6 +858,15 @@ export default function ChatScreen({ navigation, route }) {
 
             {item.type === 'image' && item.mediaUrl && (
               <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
+            )}
+            {item.type === 'video' && item.mediaUrl && (
+              <Video
+                source={{ uri: item.mediaUrl }}
+                style={styles.msgVideo}
+                resizeMode="cover"
+                useNativeControls
+                shouldPlay={false}
+              />
             )}
             {item.type === 'gif' && item.gifUrl && (
               <Image source={{ uri: item.gifUrl }} style={{ width: 200, height: 150, borderRadius: 8 }} resizeMode="cover" />
@@ -1674,6 +1692,12 @@ const styles = StyleSheet.create({
   linkPreviewCard: {
     marginTop: 8, borderRadius: 8, backgroundColor: '#0d1b2a',
     overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
+  },
+  msgVideo: {
+    width: 220,
+    height: 220,
+    borderRadius: 12,
+    backgroundColor: '#000',
   },
   linkPreviewImage: { width: '100%', height: 100 },
   linkPreviewTitle: { fontSize: 13, fontWeight: 'bold', color: '#E8F4F8', padding: 8, paddingBottom: 2 },

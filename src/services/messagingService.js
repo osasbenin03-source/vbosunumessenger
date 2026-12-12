@@ -65,7 +65,20 @@ export async function getOrCreateChat(uid1, uid2) {
   return ref.id;
 }
 
-export async function sendMessage(chatId, { senderId, text, type = 'text', mediaUrl = null, duration = null, replyTo = null, latitude = null, longitude = null, address = null }) {
+export async function sendMessage(chatId, {
+  senderId,
+  text,
+  type = 'text',
+  mediaUrl = null,
+  duration = null,
+  replyTo = null,
+  latitude = null,
+  longitude = null,
+  address = null,
+  fileName = null,
+  fileSize = null,
+  mimeType = null,
+}) {
   const batch = writeBatch(db);
 
   const msgRef = doc(collection(db, 'chats', chatId, 'messages'));
@@ -79,6 +92,9 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
     latitude,
     longitude,
     address,
+    fileName,
+    fileSize,
+    mimeType,
     readBy: [senderId],
     createdAt: serverTimestamp(),
   };

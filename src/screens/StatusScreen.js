@@ -153,7 +153,7 @@ export default function StatusScreen({ navigation }) {
     }
     try {
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: 'Videos',
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
         videoMaxDuration: 30,
       });
       if (result.canceled) return;

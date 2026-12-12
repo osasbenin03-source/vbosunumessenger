@@ -41,6 +41,7 @@ export default function CallScreen({ navigation, route }) {
 
   const panRef = useRef(null);
   const answeredRef = useRef(false);
+  const answeringRef = useRef(false);
   const callbacksRef = useRef(null); // store callbacks so handleAnswer can use same object
 
   // Build callbacks once and store in ref
@@ -70,16 +71,21 @@ export default function CallScreen({ navigation, route }) {
   }
 
   async function handleAnswer() {
-    if (answeredRef.current) return;
-    answeredRef.current = true;
+    if (answeredRef.current || answeringRef.current) return;
+    answeringRef.current = true;
     stopRingtone();
-    if (callId && user?.uid) {
-      try {
-        await answerCall(callId, user.uid, callbacksRef.current);
-      } catch (err) {
-        setCallError(err.message);
-      }
+    if (!callId || !user?.uid) {
+      answeringRef.current = false;
+      return;
     }
+    try {
+      await answerCall(callId, user.uid, callbacksRef.current);
+      answeredRef.current = true;
+    } catch (err) {
+      answeredRef.current = false;
+      setCallError(err.message);
+    }
+    answeringRef.current = false;
   }
 
   async function handleSendMessage() {
@@ -367,42 +373,66 @@ export default function CallScreen({ navigation, route }) {
       {/* Controls panel */}
       {isVideo ? (
         /* Video call bottom pill bar */
-        <View style={styles.videoControlsBar}>
-          <TouchableOpacity style={styles.videoCtrlBtn}>
-            <Ionicons name="ellipsis-horizontal" size={22} color="#fff" />
-            <Text style={styles.ctrlLabel}>More</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.videoCtrlBtn, speaker && styles.ctrlBtnActive]}
-            onPress={async () => {
-              const next = !speaker;
-              setSpeaker(next);
-              try {
-                await Audio.setAudioModeAsync({
-                  allowsRecordingIOS: true,
-                  playsInSilentModeIOS: true,
-                  staysActiveInBackground: true,
-                  playThroughEarpieceAndroid: !next,
-                  shouldDuckAndroid: false,
-                });
-              } catch (_) {}
-            }}
-          >
-            <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={22} color="#fff" />
-            <Text style={styles.ctrlLabel}>Speaker</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.videoCtrlBtn, !cameraOn && styles.ctrlBtnActive]} onPress={toggleCamera}>
-            <Ionicons name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'} size={22} color="#fff" />
-            <Text style={styles.ctrlLabel}>Camera</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.videoCtrlBtn, muted && styles.ctrlBtnActive]} onPress={toggleMute}>
-            <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={22} color="#fff" />
-            <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.videoEndBtn} onPress={handleEnd}>
-            <Ionicons name="call" size={24} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
-          </TouchableOpacity>
-        </View>
+        isCallee && !connected ? (
+          <View style={styles.incomingVideoControls}>
+            <Text style={styles.incomingVideoHint}>Incoming video call</Text>
+            <View style={styles.incomingBtns}>
+              <TouchableOpacity
+                style={styles.declineBtn}
+                onPress={handleEnd}
+                accessibilityRole="button"
+                accessibilityLabel="Decline video call"
+              >
+                <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.answerBtn}
+                onPress={handleAnswer}
+                accessibilityRole="button"
+                accessibilityLabel="Pick up video call"
+              >
+                <Ionicons name="videocam" size={28} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.videoControlsBar}>
+            <TouchableOpacity style={styles.videoCtrlBtn}>
+              <Ionicons name="ellipsis-horizontal" size={22} color="#fff" />
+              <Text style={styles.ctrlLabel}>More</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.videoCtrlBtn, speaker && styles.ctrlBtnActive]}
+              onPress={async () => {
+                const next = !speaker;
+                setSpeaker(next);
+                try {
+                  await Audio.setAudioModeAsync({
+                    allowsRecordingIOS: true,
+                    playsInSilentModeIOS: true,
+                    staysActiveInBackground: true,
+                    playThroughEarpieceAndroid: !next,
+                    shouldDuckAndroid: false,
+                  });
+                } catch (_) {}
+              }}
+            >
+              <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={22} color="#fff" />
+              <Text style={styles.ctrlLabel}>Speaker</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.videoCtrlBtn, !cameraOn && styles.ctrlBtnActive]} onPress={toggleCamera}>
+              <Ionicons name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'} size={22} color="#fff" />
+              <Text style={styles.ctrlLabel}>Camera</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.videoCtrlBtn, muted && styles.ctrlBtnActive]} onPress={toggleMute}>
+              <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={22} color="#fff" />
+              <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.videoEndBtn} onPress={handleEnd}>
+              <Ionicons name="call" size={24} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+            </TouchableOpacity>
+          </View>
+        )
       ) : (
         /* Voice call bottom card */
         <View style={styles.voiceControlsCard}>
@@ -413,7 +443,12 @@ export default function CallScreen({ navigation, route }) {
                 <TouchableOpacity style={styles.declineBtn} onPress={handleEnd}>
                   <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.answerBtn} onPress={handleAnswer}>
+                <TouchableOpacity
+                  style={styles.answerBtn}
+                  onPress={handleAnswer}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pick up voice call"
+                >
                   <Ionicons name="call" size={28} color="#fff" />
                 </TouchableOpacity>
               </View>
@@ -610,6 +645,19 @@ const styles = StyleSheet.create({
   incomingControls: { alignItems: 'center', paddingVertical: 16, width: '100%' },
   swipeHint: { color: 'rgba(232,244,248,0.6)', fontSize: 14, marginBottom: 24, letterSpacing: 1 },
   incomingBtns: { flexDirection: 'row', justifyContent: 'center', gap: 60, alignItems: 'center' },
+  incomingVideoControls: {
+    position: 'absolute',
+    bottom: 48,
+    left: 24,
+    right: 24,
+    alignItems: 'center',
+    gap: 20,
+  },
+  incomingVideoHint: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
   declineBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
   answerBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   msgInsteadBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(74,127,165,0.3)' },
