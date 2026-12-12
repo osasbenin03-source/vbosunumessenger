@@ -2,22 +2,24 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions,
+  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
-import { doc, updateDoc, getDoc } from 'firebase/firestore';
+import {
+  doc, updateDoc, getDoc, onSnapshot, serverTimestamp, arrayUnion, arrayRemove,
+} from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { listenMessages, sendMessage, markAsRead, listenChatList } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
 import TransliteratingInput from '../i18n/TransliteratingInput';
+import { formatDistanceToNow } from 'date-fns';
 
 const GOOGLE_MAPS_API_KEY = 'AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE';
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -68,7 +70,7 @@ export default function ChatScreen({ navigation, route }) {
   const [showAttachPicker, setShowAttachPicker] = useState(false);
 
   // Document preview state
-  const [pendingDoc, setPendingDoc] = useState(null); // { uri, name, size, mimeType }
+  const [pendingDoc, setPendingDoc] = useState(null);
   const [showDocPreview, setShowDocPreview] = useState(false);
 
   // GIF modal state
@@ -81,13 +83,102 @@ export default function ChatScreen({ navigation, route }) {
   const [showGallery, setShowGallery] = useState(false);
   const [galleryItem, setGalleryItem] = useState(null);
 
-  const windowWidth = Dimensions.get('window').width;
-
-  // Link previews state: { [msgId]: { title, description, url, image } }
+  // Link previews
   const [linkPreviews, setLinkPreviews] = useState({});
   const fetchedLinks = useRef(new Set());
 
-  // Load chat settings on mount
+  // Online / last seen state
+  const [contactOnline, setContactOnline] = useState(false);
+  const [contactLastSeen, setContactLastSeen] = useState(null);
+
+  // Block state
+  const [isBlocked, setIsBlocked] = useState(false);
+
+  const windowWidth = Dimensions.get('window').width;
+
+  // ── AppState → presence ───────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!user?.uid) return;
+
+    async function setPresence(isOnline) {
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          online: isOnline,
+          lastSeen: serverTimestamp(),
+        });
+      } catch (_) {}
+    }
+
+    setPresence(true);
+
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        setPresence(true);
+      } else if (state === 'background' || state === 'inactive') {
+        setPresence(false);
+      }
+    });
+
+    return () => {
+      sub.remove();
+      setPresence(false);
+    };
+  }, [user?.uid]);
+
+  // ── Contact online listener ───────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!contactUid) return;
+    const unsub = onSnapshot(doc(db, 'users', contactUid), snap => {
+      if (snap.exists()) {
+        const data = snap.data();
+        setContactOnline(data.online === true);
+        setContactLastSeen(data.lastSeen || null);
+      }
+    }, () => {});
+    return unsub;
+  }, [contactUid]);
+
+  // ── Block status check on mount ───────────────────────────────────────────
+
+  useEffect(() => {
+    if (!user?.uid || !contactUid) return;
+    getDoc(doc(db, 'users', user.uid)).then(snap => {
+      if (snap.exists()) {
+        const blocked = snap.data().blockedUsers || [];
+        setIsBlocked(blocked.includes(contactUid));
+      }
+    }).catch(() => {});
+  }, [user?.uid, contactUid]);
+
+  // ── Block / Unblock helpers ───────────────────────────────────────────────
+
+  async function blockContact() {
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        blockedUsers: arrayUnion(contactUid),
+      });
+      setIsBlocked(true);
+      setShowMoreMenu(false);
+    } catch (err) {
+      Alert.alert('Error', 'Could not block contact.');
+    }
+  }
+
+  async function unblockContact() {
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        blockedUsers: arrayRemove(contactUid),
+      });
+      setIsBlocked(false);
+    } catch (err) {
+      Alert.alert('Error', 'Could not unblock contact.');
+    }
+  }
+
+  // ── Load chat settings ────────────────────────────────────────────────────
+
   useEffect(() => {
     if (!chatId) return;
     getDoc(doc(db, 'chats', chatId)).then(snap => {
@@ -98,12 +189,15 @@ export default function ChatScreen({ navigation, route }) {
     }).catch(() => {});
   }, [chatId]);
 
-  // Listen for chat list (for forward picker)
+  // ── Forward picker chat list ──────────────────────────────────────────────
+
   useEffect(() => {
     if (!user?.uid) return;
     const unsub = listenChatList(user.uid, list => setChatList(list));
     return unsub;
   }, [user?.uid]);
+
+  // ── Message listener ──────────────────────────────────────────────────────
 
   useEffect(() => {
     if (!chatId) return;
@@ -126,7 +220,8 @@ export default function ChatScreen({ navigation, route }) {
     };
   }, [chatId]);
 
-  // Fetch link previews for messages containing URLs
+  // ── Link previews ─────────────────────────────────────────────────────────
+
   useEffect(() => {
     messages.forEach(msg => {
       if (fetchedLinks.current.has(msg.id)) return;
@@ -146,7 +241,8 @@ export default function ChatScreen({ navigation, route }) {
     });
   }, [messages]);
 
-  // Filter messages by disappearing window and search
+  // ── Disappearing messages filter ──────────────────────────────────────────
+
   const disappearWindow = disappearingSetting === '24h'
     ? 24 * 3600000
     : disappearingSetting === '7d'
@@ -165,9 +261,12 @@ export default function ChatScreen({ navigation, route }) {
       return (msg.text || '').toLowerCase().includes(searchQuery.toLowerCase());
     });
 
+  // ── Send ──────────────────────────────────────────────────────────────────
+
   async function handleSend() {
     const t = text.trim();
     if (!t || !user?.uid) return;
+    if (isBlocked) return;
     setText('');
 
     if (editingMsg) {
@@ -189,6 +288,8 @@ export default function ChatScreen({ navigation, route }) {
       setText(t);
     }
   }
+
+  // ── Voice note ────────────────────────────────────────────────────────────
 
   async function playVoiceNote(msgId, url) {
     if (playingId === msgId) {
@@ -217,10 +318,12 @@ export default function ChatScreen({ navigation, route }) {
     }
   }
 
+  // ── Media handlers ────────────────────────────────────────────────────────
+
   async function handleImage() {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Permission needed', 'Allow photo access');
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.All, quality: 0.7 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.7 });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -238,7 +341,7 @@ export default function ChatScreen({ navigation, route }) {
   async function handleCamera() {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Permission needed', 'Allow camera access');
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -387,7 +490,7 @@ export default function ChatScreen({ navigation, route }) {
     }
   }
 
-  // ── Context menu actions ──────────────────────────────────────────────────
+  // ── Context menu ──────────────────────────────────────────────────────────
 
   function openContextMenu(item) {
     setContextMsg(item);
@@ -401,7 +504,6 @@ export default function ChatScreen({ navigation, route }) {
     const reactions = contextMsg.reactions || {};
     const myUid = user?.uid;
     if (reactions[myUid] === emoji) {
-      // Remove reaction
       const updated = { ...reactions };
       delete updated[myUid];
       updateDoc(msgRef, { reactions: updated }).catch(() => {});
@@ -456,7 +558,6 @@ export default function ChatScreen({ navigation, route }) {
     setShowContextMenu(false);
     const msg = contextMsg;
     setContextMsg(null);
-    // Only own messages within 10 minutes
     const now = Date.now();
     const created = msg.createdAt?.seconds ? msg.createdAt.seconds * 1000 : 0;
     if (msg.senderId !== user?.uid) return;
@@ -501,7 +602,7 @@ export default function ChatScreen({ navigation, route }) {
     return { text: '\u2713', color: 'rgba(255,255,255,0.6)' };
   }
 
-  // ── Highlight matching text in search ────────────────────────────────────
+  // ── Highlight search text ─────────────────────────────────────────────────
 
   function renderHighlightedText(content, style) {
     if (!searchQuery.trim()) return <Text style={style}>{content}</Text>;
@@ -518,7 +619,7 @@ export default function ChatScreen({ navigation, route }) {
     );
   }
 
-  // ── Reaction summary ──────────────────────────────────────────────────────
+  // ── Reactions ─────────────────────────────────────────────────────────────
 
   function renderReactions(item) {
     const reactions = item.reactions || {};
@@ -535,7 +636,6 @@ export default function ChatScreen({ navigation, route }) {
             key={emoji}
             style={styles.reactionChip}
             onPress={() => {
-              // Toggle own reaction
               const myUid = user?.uid;
               const msgRef = doc(db, 'chats', chatId, 'messages', item.id);
               const r = item.reactions || {};
@@ -565,7 +665,7 @@ export default function ChatScreen({ navigation, route }) {
       return (
         <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
           <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther, { opacity: 0.6 }]}>
-            <Text style={{ fontStyle: 'italic', color: '#8888A0', fontSize: 14 }}>This message was deleted</Text>
+            <Text style={{ fontStyle: 'italic', color: '#4a7fa5', fontSize: 14 }}>This message was deleted</Text>
           </View>
         </View>
       );
@@ -583,12 +683,10 @@ export default function ChatScreen({ navigation, route }) {
         <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
           <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
 
-            {/* Forwarded label */}
             {item.forwarded && (
               <Text style={styles.forwardedLabel}>Forwarded ↪</Text>
             )}
 
-            {/* Reply quote block */}
             {item.replyTo && (
               <View style={styles.replyQuote}>
                 <Text style={styles.replyQuoteSender} numberOfLines={1}>
@@ -618,7 +716,7 @@ export default function ChatScreen({ navigation, route }) {
                     <Text style={[styles.docSize, isMine && { color: 'rgba(255,255,255,0.7)' }]}>{formatFileSize(item.fileSize)}</Text>
                   ) : null}
                 </View>
-                <Ionicons name="download-outline" size={20} color={isMine ? '#fff' : '#8888A0'} />
+                <Ionicons name="download-outline" size={20} color={isMine ? '#fff' : '#4a7fa5'} />
               </TouchableOpacity>
             )}
             {(item.type === 'audio' || item.type === 'voice') && item.mediaUrl && (
@@ -626,7 +724,7 @@ export default function ChatScreen({ navigation, route }) {
                 <Ionicons
                   name={playingId === item.id ? 'pause-circle' : 'play-circle'}
                   size={32}
-                  color={isMine ? '#fff' : '#008751'}
+                  color={isMine ? '#fff' : '#00A86B'}
                 />
                 <Text style={[styles.audioDur, isMine && { color: '#fff' }]}>
                   {item.duration
@@ -647,7 +745,7 @@ export default function ChatScreen({ navigation, route }) {
                   resizeMode="cover"
                 />
                 <View style={styles.locationRow}>
-                  <Ionicons name="location" size={16} color={isMine ? '#fff' : '#008751'} />
+                  <Ionicons name="location" size={16} color={isMine ? '#fff' : '#00A86B'} />
                   <Text style={[styles.locationText, isMine && { color: '#fff' }]} numberOfLines={1}>
                     {item.address || `${item.latitude?.toFixed(4)}, ${item.longitude?.toFixed(4)}`}
                   </Text>
@@ -664,7 +762,6 @@ export default function ChatScreen({ navigation, route }) {
               <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.text}</Text>
             ) : null}
 
-            {/* Link preview card */}
             {preview ? (
               <TouchableOpacity
                 style={styles.linkPreviewCard}
@@ -707,28 +804,56 @@ export default function ChatScreen({ navigation, route }) {
     );
   }
 
+  // ── Contact status line ───────────────────────────────────────────────────
+
+  function renderContactStatus() {
+    if (contactOnline) {
+      return (
+        <View style={styles.onlineStatusRow}>
+          <View style={styles.onlineDotSmall} />
+          <Text style={styles.onlineStatusText}>online</Text>
+        </View>
+      );
+    }
+    if (contactLastSeen) {
+      let lastSeenText = '';
+      try {
+        const date = contactLastSeen.seconds
+          ? new Date(contactLastSeen.seconds * 1000)
+          : new Date(contactLastSeen);
+        lastSeenText = 'last seen ' + formatDistanceToNow(date, { addSuffix: true });
+      } catch (_) {}
+      if (lastSeenText) {
+        return <Text style={styles.lastSeenText}>{lastSeenText}</Text>;
+      }
+    }
+    return null;
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <StatusBar barStyle="light-content" backgroundColor="#0D0D1A" />
+      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
 
       {/* Header */}
-      <LinearGradient colors={['#1A1A2E', '#0D0D1A']} style={styles.header}>
+      <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Ionicons name="arrow-back" size={24} color="#E8E8F0" />
+          <Ionicons name="arrow-back" size={24} color="#E8F4F8" />
         </TouchableOpacity>
         <View style={styles.headerAvatar}>
           <Text style={styles.headerAvatarText}>{chatName?.charAt(0).toUpperCase() || '?'}</Text>
         </View>
-        <Text style={styles.headerName} numberOfLines={1}>{chatName || 'Chat'}</Text>
+        <View style={styles.headerNameBlock}>
+          <Text style={styles.headerName} numberOfLines={1}>{chatName || 'Chat'}</Text>
+          {renderContactStatus()}
+        </View>
 
-        {/* Search icon */}
         <TouchableOpacity
           style={{ marginLeft: 'auto', padding: 6 }}
           onPress={() => { setSearchVisible(v => !v); setSearchQuery(''); }}
         >
-          <Ionicons name="search-outline" size={22} color="#E8E8F0" />
+          <Ionicons name="search-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -739,7 +864,7 @@ export default function ChatScreen({ navigation, route }) {
             callerName: user?.displayName || 'User', isCallee: false,
           })}
         >
-          <Ionicons name="call-outline" size={22} color="#E8E8F0" />
+          <Ionicons name="call-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
         <TouchableOpacity
           style={{ marginLeft: 8, padding: 6 }}
@@ -749,29 +874,38 @@ export default function ChatScreen({ navigation, route }) {
             callerName: user?.displayName || 'User', isCallee: false,
           })}
         >
-          <Ionicons name="videocam-outline" size={22} color="#E8E8F0" />
+          <Ionicons name="videocam-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
 
-        {/* 3-dot more menu */}
         <TouchableOpacity style={{ marginLeft: 8, padding: 6 }} onPress={() => setShowMoreMenu(true)}>
-          <Ionicons name="ellipsis-vertical" size={22} color="#E8E8F0" />
+          <Ionicons name="ellipsis-vertical" size={22} color="#E8F4F8" />
         </TouchableOpacity>
-      </LinearGradient>
+      </View>
 
       {/* Search bar */}
       {searchVisible && (
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color="#8888A0" style={{ marginRight: 8 }} />
+          <Ionicons name="search-outline" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search messages..."
-            placeholderTextColor="#8888A0"
+            placeholderTextColor="#4a7fa5"
             value={searchQuery}
             onChangeText={setSearchQuery}
             autoFocus
           />
           <TouchableOpacity onPress={() => { setSearchVisible(false); setSearchQuery(''); }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Blocked banner */}
+      {isBlocked && (
+        <View style={styles.blockedBanner}>
+          <Text style={styles.blockedBannerText}>You blocked this contact</Text>
+          <TouchableOpacity onPress={unblockContact} style={styles.unblockBtn}>
+            <Text style={styles.unblockBtnText}>Unblock</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -795,7 +929,6 @@ export default function ChatScreen({ navigation, route }) {
         </View>
       )}
 
-      {/* Reply preview bar */}
       {replyTo && (
         <View style={styles.replyBar}>
           <View style={{ flex: 1 }}>
@@ -807,12 +940,11 @@ export default function ChatScreen({ navigation, route }) {
             </Text>
           </View>
           <TouchableOpacity onPress={() => setReplyTo(null)} style={{ padding: 4 }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Editing indicator bar */}
       {editingMsg && (
         <View style={styles.replyBar}>
           <Ionicons name="pencil" size={16} color="#00A86B" style={{ marginRight: 8 }} />
@@ -821,41 +953,43 @@ export default function ChatScreen({ navigation, route }) {
             <Text style={styles.replyBarText} numberOfLines={1}>{editingMsg.text || ''}</Text>
           </View>
           <TouchableOpacity onPress={() => { setEditingMsg(null); setText(''); }} style={{ padding: 4 }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
 
-      <View style={styles.inputRow}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => setShowAttachPicker(true)}>
-          <Ionicons name="attach" size={24} color="#8888A0" />
+      <View style={[styles.inputRow, isBlocked && { opacity: 0.4 }]}>
+        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) setShowAttachPicker(true); }}>
+          <Ionicons name="attach" size={24} color="#4a7fa5" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={handleCamera}>
-          <Ionicons name="camera-outline" size={24} color="#8888A0" />
+        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) handleCamera(); }}>
+          <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.gifBtn} onPress={() => setShowGifModal(true)}>
+        <TouchableOpacity style={styles.gifBtn} onPress={() => { if (!isBlocked) setShowGifModal(true); }}>
           <Text style={styles.gifBtnText}>GIF</Text>
         </TouchableOpacity>
         <TransliteratingInput
           style={styles.textInput}
-          placeholder="Message..."
-          placeholderTextColor="#8888A0"
+          placeholder={isBlocked ? 'Unblock to send messages' : 'Message...'}
+          placeholderTextColor="#4a7fa5"
           value={text}
-          onChangeText={setText}
+          onChangeText={isBlocked ? undefined : setText}
           multiline
+          editable={!isBlocked}
           lang={locale}
           autoCorrect={true}
           keyboardType="default"
         />
         {text.trim() ? (
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
+          <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isBlocked}>
             <Ionicons name="send" size={20} color="#fff" />
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
             style={[styles.sendBtn, isRecording && { backgroundColor: '#c62828' }]}
-            onPressIn={startRecording}
-            onPressOut={stopRecording}
+            onPressIn={isBlocked ? undefined : startRecording}
+            onPressOut={isBlocked ? undefined : stopRecording}
+            disabled={isBlocked}
           >
             <Ionicons name="mic" size={20} color="#fff" />
           </TouchableOpacity>
@@ -875,7 +1009,6 @@ export default function ChatScreen({ navigation, route }) {
           onPress={() => { setShowContextMenu(false); setContextMsg(null); }}
         >
           <View style={styles.contextMenuBox}>
-            {/* Reaction row */}
             <View style={styles.reactionPickerRow}>
               {REACTIONS.map(emoji => (
                 <TouchableOpacity
@@ -888,18 +1021,17 @@ export default function ChatScreen({ navigation, route }) {
               ))}
             </View>
             <View style={styles.contextDivider} />
-            {/* Action buttons */}
             <TouchableOpacity style={styles.contextItem} onPress={handleReply}>
-              <Ionicons name="return-down-back-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="return-down-back-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Reply</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.contextItem} onPress={handleForward}>
-              <Ionicons name="share-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="share-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Forward</Text>
             </TouchableOpacity>
             {contextMsg?.senderId === user?.uid && (contextMsg?.type === 'text' || !contextMsg?.type) && (
               <TouchableOpacity style={styles.contextItem} onPress={handleEdit}>
-                <Ionicons name="pencil-outline" size={20} color="#E8E8F0" />
+                <Ionicons name="pencil-outline" size={20} color="#E8F4F8" />
                 <Text style={styles.contextItemText}>Edit</Text>
               </TouchableOpacity>
             )}
@@ -910,7 +1042,7 @@ export default function ChatScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.contextItem} onPress={handleCopy}>
-              <Ionicons name="copy-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="copy-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Copy</Text>
             </TouchableOpacity>
           </View>
@@ -929,7 +1061,7 @@ export default function ChatScreen({ navigation, route }) {
             <View style={styles.forwardHeader}>
               <Text style={styles.forwardTitle}>Forward to…</Text>
               <TouchableOpacity onPress={() => setShowForwardPicker(false)}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
             <ScrollView>
@@ -976,16 +1108,41 @@ export default function ChatScreen({ navigation, route }) {
               style={styles.contextItem}
               onPress={() => { setShowMoreMenu(false); setShowDisappearingModal(true); }}
             >
-              <Ionicons name="timer-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="timer-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Disappearing messages</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.contextItem}
               onPress={() => { setShowMoreMenu(false); setShowGallery(true); }}
             >
-              <Ionicons name="images-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="images-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Media &amp; Files</Text>
             </TouchableOpacity>
+            {contactUid && (
+              <TouchableOpacity
+                style={styles.contextItem}
+                onPress={() => {
+                  setShowMoreMenu(false);
+                  if (isBlocked) {
+                    unblockContact();
+                  } else {
+                    Alert.alert(
+                      'Block Contact',
+                      `Block ${chatName || 'this contact'}? They won't be able to send you messages.`,
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Block', style: 'destructive', onPress: blockContact },
+                      ]
+                    );
+                  }
+                }}
+              >
+                <Ionicons name={isBlocked ? 'shield-checkmark-outline' : 'ban-outline'} size={20} color={isBlocked ? '#00A86B' : '#ff4444'} />
+                <Text style={[styles.contextItemText, { color: isBlocked ? '#00A86B' : '#ff4444' }]}>
+                  {isBlocked ? 'Unblock contact' : 'Block contact'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </TouchableOpacity>
       </Modal>
@@ -1025,6 +1182,7 @@ export default function ChatScreen({ navigation, route }) {
           </View>
         </TouchableOpacity>
       </Modal>
+
       {/* ── Attachment Picker Modal ─────────────────────────────────────── */}
       <Modal
         visible={showAttachPicker}
@@ -1082,10 +1240,10 @@ export default function ChatScreen({ navigation, route }) {
             </View>
             <View style={styles.docPreviewBtns}>
               <TouchableOpacity
-                style={[styles.docPreviewBtn, { backgroundColor: '#16213E' }]}
+                style={[styles.docPreviewBtn, { backgroundColor: '#0f2033' }]}
                 onPress={() => { setShowDocPreview(false); setPendingDoc(null); }}
               >
-                <Text style={{ color: '#E8E8F0', fontWeight: '600' }}>Cancel</Text>
+                <Text style={{ color: '#E8F4F8', fontWeight: '600' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.docPreviewBtn, { backgroundColor: '#00A86B' }]}
@@ -1110,14 +1268,14 @@ export default function ChatScreen({ navigation, route }) {
             <View style={styles.gifModalHeader}>
               <Text style={styles.gifModalTitle}>GIFs</Text>
               <TouchableOpacity onPress={() => { setShowGifModal(false); setGifQuery(''); setGifResults([]); }}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
             <View style={styles.gifSearchRow}>
               <TextInput
                 style={styles.gifSearchInput}
                 placeholder="Search GIFs..."
-                placeholderTextColor="#8888A0"
+                placeholderTextColor="#4a7fa5"
                 value={gifQuery}
                 onChangeText={setGifQuery}
                 onSubmitEditing={() => searchGifs(gifQuery)}
@@ -1128,7 +1286,7 @@ export default function ChatScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
             {gifLoading ? (
-              <Text style={{ color: '#8888A0', textAlign: 'center', marginTop: 20 }}>Searching…</Text>
+              <Text style={{ color: '#4a7fa5', textAlign: 'center', marginTop: 20 }}>Searching…</Text>
             ) : (
               <FlatList
                 data={gifResults}
@@ -1161,7 +1319,7 @@ export default function ChatScreen({ navigation, route }) {
           <View style={styles.galleryHeader}>
             <Text style={styles.galleryTitle}>Media &amp; Files</Text>
             <TouchableOpacity onPress={() => setShowGallery(false)}>
-              <Ionicons name="close" size={24} color="#E8E8F0" />
+              <Ionicons name="close" size={24} color="#E8F4F8" />
             </TouchableOpacity>
           </View>
           <FlatList
@@ -1214,7 +1372,7 @@ export default function ChatScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0D0D1A' },
+  root: { flex: 1, backgroundColor: '#060d14' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1222,6 +1380,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     paddingHorizontal: 12,
     gap: 8,
+    backgroundColor: '#0d1b2a',
   },
   headerAvatar: {
     width: 36, height: 36, borderRadius: 18,
@@ -1229,14 +1388,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center', alignItems: 'center',
   },
   headerAvatarText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
-  headerName: { color: '#E8E8F0', fontSize: 16, fontWeight: '600', flex: 1 },
+  headerNameBlock: { flex: 1, justifyContent: 'center' },
+  headerName: { color: '#E8F4F8', fontSize: 16, fontWeight: '600' },
+  onlineStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  onlineDotSmall: {
+    width: 7, height: 7, borderRadius: 3.5,
+    backgroundColor: '#00A86B',
+  },
+  onlineStatusText: { fontSize: 11, color: '#00A86B' },
+  lastSeenText: { fontSize: 11, color: '#4a7fa5', marginTop: 2 },
 
   searchBar: {
     flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#16213E', paddingHorizontal: 12, paddingVertical: 8,
+    backgroundColor: '#0d1b2a', paddingHorizontal: 12, paddingVertical: 8,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)',
   },
-  searchInput: { flex: 1, color: '#E8E8F0', fontSize: 15 },
+  searchInput: { flex: 1, color: '#E8F4F8', fontSize: 15 },
+
+  blockedBanner: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: '#1a0a0a', paddingHorizontal: 16, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(255,68,68,0.3)',
+  },
+  blockedBannerText: { color: '#ff4444', fontSize: 13, fontWeight: '600' },
+  unblockBtn: {
+    backgroundColor: '#00A86B', borderRadius: 8,
+    paddingHorizontal: 12, paddingVertical: 6,
+  },
+  unblockBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
 
   msgRow: { marginBottom: 2 },
   msgRowRight: { alignItems: 'flex-end' },
@@ -1244,22 +1423,19 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, paddingBottom: 6 },
   bubbleMine: { backgroundColor: '#00A86B', borderBottomRightRadius: 2 },
   bubbleOther: {
-    backgroundColor: '#1A1A2E', borderBottomLeftRadius: 2,
-    elevation: 4, borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
-    shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
+    backgroundColor: '#0f2033', borderBottomLeftRadius: 2,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.15)',
   },
-  msgText: { fontSize: 15, color: '#E8E8F0', lineHeight: 20 },
-  msgTime: { fontSize: 10, color: '#8888A0', marginTop: 3 },
+  msgText: { fontSize: 15, color: '#a8c8e8', lineHeight: 20 },
+  msgTime: { fontSize: 10, color: '#4a7fa5', marginTop: 3 },
   msgMetaRow: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     alignSelf: 'flex-end', marginTop: 3,
   },
   ticks: { fontSize: 12, fontWeight: '700', letterSpacing: -1 },
-  editedLabel: { fontSize: 10, color: '#8888A0', fontStyle: 'italic' },
+  editedLabel: { fontSize: 10, color: '#4a7fa5', fontStyle: 'italic' },
 
-  forwardedLabel: {
-    fontSize: 11, color: '#8888A0', fontStyle: 'italic', marginBottom: 4,
-  },
+  forwardedLabel: { fontSize: 11, color: '#4a7fa5', fontStyle: 'italic', marginBottom: 4 },
 
   replyQuote: {
     borderLeftWidth: 3, borderLeftColor: '#00A86B',
@@ -1267,65 +1443,62 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,168,107,0.08)', borderRadius: 4, padding: 6,
   },
   replyQuoteSender: { fontSize: 11, color: '#00A86B', fontWeight: '600', marginBottom: 2 },
-  replyQuoteText: { fontSize: 12, color: '#8888A0', fontStyle: 'italic' },
+  replyQuoteText: { fontSize: 12, color: '#4a7fa5', fontStyle: 'italic' },
 
-  reactionsRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 4,
-    marginTop: 2, marginLeft: 4,
-  },
+  reactionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2, marginLeft: 4 },
   reactionChip: {
-    backgroundColor: '#16213E', borderRadius: 12,
+    backgroundColor: '#0d1b2a', borderRadius: 12,
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
   },
-  reactionText: { fontSize: 13, color: '#E8E8F0' },
+  reactionText: { fontSize: 13, color: '#E8F4F8' },
 
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
   mapImage: { width: 200, height: 120, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  audioDur: { fontSize: 14, color: '#8888A0' },
+  audioDur: { fontSize: 14, color: '#4a7fa5' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  locationText: { fontSize: 12, color: '#8888A0', flex: 1 },
-  locationHint: { fontSize: 11, color: '#8888A0', marginTop: 2 },
+  locationText: { fontSize: 12, color: '#4a7fa5', flex: 1 },
+  locationHint: { fontSize: 11, color: '#4a7fa5', marginTop: 2 },
 
   linkPreviewCard: {
-    marginTop: 8, borderRadius: 8, backgroundColor: '#16213E',
+    marginTop: 8, borderRadius: 8, backgroundColor: '#0d1b2a',
     overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
   linkPreviewImage: { width: '100%', height: 100 },
-  linkPreviewTitle: { fontSize: 13, fontWeight: 'bold', color: '#E8E8F0', padding: 8, paddingBottom: 2 },
-  linkPreviewDesc: { fontSize: 11, color: '#8888A0', paddingHorizontal: 8, paddingBottom: 4 },
+  linkPreviewTitle: { fontSize: 13, fontWeight: 'bold', color: '#E8F4F8', padding: 8, paddingBottom: 2 },
+  linkPreviewDesc: { fontSize: 11, color: '#4a7fa5', paddingHorizontal: 8, paddingBottom: 4 },
   linkPreviewDomain: { fontSize: 11, color: '#00A86B', paddingHorizontal: 8, paddingBottom: 8 },
   linkUrl: { fontSize: 13, color: '#00A86B', marginTop: 4, textDecorationLine: 'underline' },
 
   recBar: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E',
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#0f2033',
     paddingHorizontal: 16, paddingVertical: 10, gap: 10,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ff4444' },
-  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8E8F0' },
+  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8F4F8' },
   recStop: { padding: 4 },
 
   replyBar: {
     flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#1A1A2E', paddingHorizontal: 14, paddingVertical: 8,
+    backgroundColor: '#0f2033', paddingHorizontal: 14, paddingVertical: 8,
     borderLeftWidth: 3, borderLeftColor: '#00A86B',
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
   replyBarSender: { fontSize: 12, fontWeight: '600', color: '#00A86B', marginBottom: 1 },
-  replyBarText: { fontSize: 12, color: '#8888A0' },
+  replyBarText: { fontSize: 12, color: '#4a7fa5' },
 
   inputRow: {
-    flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#0D0D1A',
+    flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#0d1b2a',
     paddingHorizontal: 8, paddingVertical: 8,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)', gap: 6,
   },
   iconBtn: { padding: 8 },
   textInput: {
-    flex: 1, backgroundColor: '#16213E', borderRadius: 20,
+    flex: 1, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 20,
     paddingHorizontal: 14, paddingVertical: 10, fontSize: 15,
-    maxHeight: 100, color: '#E8E8F0',
+    maxHeight: 100, color: '#E8F4F8',
   },
   sendBtn: {
     width: 42, height: 42, borderRadius: 21,
@@ -1338,61 +1511,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center', alignItems: 'center',
   },
   contextMenuBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 16, width: 300, elevation: 8,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
-  reactionPickerRow: {
-    flexDirection: 'row', justifyContent: 'space-around',
-    paddingVertical: 8,
-  },
+  reactionPickerRow: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 8 },
   reactionPickerBtn: { padding: 4 },
-  contextDivider: {
-    height: 1, backgroundColor: 'rgba(255,255,255,0.08)', marginVertical: 8,
-  },
+  contextDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)', marginVertical: 8 },
   contextItem: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     paddingVertical: 12, paddingHorizontal: 4,
   },
-  contextItemText: { fontSize: 15, color: '#E8E8F0' },
+  contextItemText: { fontSize: 15, color: '#E8F4F8' },
 
   moreMenuBox: {
     position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 56 : 100,
-    right: 12, backgroundColor: '#1A1A2E', borderRadius: 12,
+    right: 12, backgroundColor: '#0d1b2a', borderRadius: 12,
     padding: 8, elevation: 8, minWidth: 220,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
 
   disappearTitle: {
-    fontSize: 16, fontWeight: 'bold', color: '#E8E8F0',
+    fontSize: 16, fontWeight: 'bold', color: '#E8F4F8',
     marginBottom: 8, paddingBottom: 8,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
 
   forwardBox: {
-    backgroundColor: '#1A1A2E', borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20,
     padding: 20, maxHeight: '70%', width: '100%',
     position: 'absolute', bottom: 0,
   },
   forwardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  forwardTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  forwardTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   forwardItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
   forwardAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
-  forwardItemName: { fontSize: 15, color: '#E8E8F0', flex: 1 },
+  forwardItemName: { fontSize: 15, color: '#E8F4F8', flex: 1 },
 
-  // GIF button
   gifBtn: {
     paddingHorizontal: 7, paddingVertical: 4,
-    borderRadius: 6, backgroundColor: '#16213E',
+    borderRadius: 6, backgroundColor: '#0d1b2a',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.4)',
     justifyContent: 'center', alignItems: 'center',
     marginVertical: 4,
   },
   gifBtnText: { fontSize: 11, fontWeight: 'bold', color: '#00A86B' },
 
-  // Attachment picker
   attachBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 20, width: 280,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
     flexDirection: 'row', justifyContent: 'space-around',
@@ -1400,59 +1566,57 @@ const styles = StyleSheet.create({
   attachOption: { alignItems: 'center', gap: 6 },
   attachIcon: {
     width: 52, height: 52, borderRadius: 26,
-    backgroundColor: '#16213E', justifyContent: 'center', alignItems: 'center',
+    backgroundColor: '#0f2033', justifyContent: 'center', alignItems: 'center',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
   },
-  attachLabel: { fontSize: 11, color: '#8888A0', textAlign: 'center' },
+  attachLabel: { fontSize: 11, color: '#4a7fa5', textAlign: 'center' },
 
-  // Document row in message
   docRow: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: 8,
     padding: 10, marginBottom: 4, minWidth: 160,
   },
-  docName: { fontSize: 13, color: '#E8E8F0', fontWeight: '600' },
-  docSize: { fontSize: 11, color: '#8888A0', marginTop: 2 },
+  docName: { fontSize: 13, color: '#E8F4F8', fontWeight: '600' },
+  docSize: { fontSize: 11, color: '#4a7fa5', marginTop: 2 },
 
-  // Document preview modal
   docPreviewBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 20, width: 300,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
-  docPreviewTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 16 },
+  docPreviewTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8F4F8', marginBottom: 16 },
   docPreviewRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  docPreviewName: { fontSize: 14, color: '#E8E8F0', fontWeight: '600' },
-  docPreviewSize: { fontSize: 12, color: '#8888A0', marginTop: 4 },
+  docPreviewName: { fontSize: 14, color: '#E8F4F8', fontWeight: '600' },
+  docPreviewSize: { fontSize: 12, color: '#4a7fa5', marginTop: 4 },
   docPreviewBtns: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end' },
   docPreviewBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
 
-  // GIF modal
-  gifModalOverlay: { flex: 1, backgroundColor: '#0D0D1A', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44 },
+  gifModalOverlay: {
+    flex: 1, backgroundColor: '#060d14',
+    paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+  },
   gifModalBox: { flex: 1 },
   gifModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
-  gifModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  gifModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   gifSearchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
   gifSearchInput: {
-    flex: 1, backgroundColor: '#16213E', borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, color: '#E8E8F0',
+    flex: 1, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, color: '#E8F4F8',
   },
   gifSearchBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
 
-  // Gallery
-  galleryRoot: { flex: 1, backgroundColor: '#0D0D1A' },
+  galleryRoot: { flex: 1, backgroundColor: '#060d14' },
   galleryHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 16, paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
-    paddingBottom: 12,
+    paddingBottom: 12, backgroundColor: '#0d1b2a',
   },
-  galleryTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  galleryTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   galleryPlayOverlay: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     justifyContent: 'center', alignItems: 'center',
   },
 
-  // Fullscreen viewer
   fullscreenModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
   fullscreenClose: { position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, right: 16, zIndex: 10, padding: 8 },
   fullscreenImage: { width: '100%', height: '80%' },

@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  TextInput, StatusBar, Keyboard, Image,
+  TextInput, StatusBar, Keyboard, Image, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { listenChatList, markAsDelivered, getParticipantNames } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { formatDistanceToNow } from 'date-fns';
 import { useLanguage } from '../i18n/LanguageContext';
-import { collection, query, where, onSnapshot as fsOnSnapshot } from 'firebase/firestore';
+import {
+  collection, query, where, onSnapshot as fsOnSnapshot,
+  doc, updateDoc, serverTimestamp,
+} from 'firebase/firestore';
 import { db } from '../config/firebase';
 
 export default function ChatListScreen({ navigation }) {
@@ -25,11 +27,47 @@ export default function ChatListScreen({ navigation }) {
   const nameCacheRef = useRef({});
   const deliveredRef = useRef({});
 
+  // Online status map: { [contactUid]: boolean }
+  const [onlineMap, setOnlineMap] = useState({});
+  const onlineUnsubsRef = useRef({});
+
+  // ── AppState → presence ───────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!user?.uid) return;
+
+    async function setOnline(isOnline) {
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          online: isOnline,
+          lastSeen: serverTimestamp(),
+        });
+      } catch (_) {}
+    }
+
+    // Set online on mount
+    setOnline(true);
+
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        setOnline(true);
+      } else if (state === 'background' || state === 'inactive') {
+        setOnline(false);
+      }
+    });
+
+    return () => {
+      sub.remove();
+      setOnline(false);
+    };
+  }, [user?.uid]);
+
+  // ── Chat list listener ────────────────────────────────────────────────────
+
   useEffect(() => {
     if (!user?.uid) return;
     const unsub = listenChatList(user.uid, list => {
       setChats(list);
-      // Delivery: mark incoming messages as delivered once the receiver's app sees them
       (list || []).forEach(chat => {
         const last = chat.lastMessage;
         if (!last || last.senderId === user.uid) return;
@@ -42,7 +80,52 @@ export default function ChatListScreen({ navigation }) {
     return unsub;
   }, [user?.uid]);
 
-  // Missed call listener
+  // ── Contact online listeners ──────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!user?.uid) return;
+
+    const contactUids = chats
+      .filter(c => !c.isGroup)
+      .map(c => (c.participants || []).find(id => id !== user.uid))
+      .filter(Boolean);
+
+    // Subscribe to any new contact uids
+    contactUids.forEach(uid => {
+      if (onlineUnsubsRef.current[uid]) return; // already subscribed
+      const unsub = fsOnSnapshot(doc(db, 'users', uid), snap => {
+        if (snap.exists()) {
+          const online = snap.data().online === true;
+          setOnlineMap(prev => ({ ...prev, [uid]: online }));
+        }
+      }, () => {});
+      onlineUnsubsRef.current[uid] = unsub;
+    });
+
+    // Unsubscribe from uids no longer in list
+    Object.keys(onlineUnsubsRef.current).forEach(uid => {
+      if (!contactUids.includes(uid)) {
+        onlineUnsubsRef.current[uid]();
+        delete onlineUnsubsRef.current[uid];
+        setOnlineMap(prev => {
+          const next = { ...prev };
+          delete next[uid];
+          return next;
+        });
+      }
+    });
+  }, [chats, user?.uid]);
+
+  // Unsubscribe all online listeners on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(onlineUnsubsRef.current).forEach(fn => fn());
+      onlineUnsubsRef.current = {};
+    };
+  }, []);
+
+  // ── Missed call listener ──────────────────────────────────────────────────
+
   useEffect(() => {
     if (!user?.uid) return;
     const q = query(
@@ -53,7 +136,6 @@ export default function ChatListScreen({ navigation }) {
       const unseen = snap.docs.filter(d => !(d.data().seenBy || []).includes(user.uid));
       setMissedCallCount(unseen.length);
       if (unseen.length > 0) {
-        // Find most recent by timestamp
         const sorted = unseen.sort((a, b) => {
           const ta = a.data().timestamp?.seconds || 0;
           const tb = b.data().timestamp?.seconds || 0;
@@ -67,7 +149,8 @@ export default function ChatListScreen({ navigation }) {
     return unsub;
   }, [user?.uid]);
 
-  // Resolve display names from publicProfiles/{uid} for the other participant of each chat
+  // ── Name cache ────────────────────────────────────────────────────────────
+
   useEffect(() => {
     const missing = new Set();
     (chats || []).forEach(chat => {
@@ -79,7 +162,7 @@ export default function ChatListScreen({ navigation }) {
     (async () => {
       const updates = {};
       for (const uid of missing) {
-        nameCacheRef.current[uid] = true; // in-flight marker
+        nameCacheRef.current[uid] = true;
         try {
           const names = await getParticipantNames([uid]);
           updates[uid] = names[uid] || 'Unknown';
@@ -125,8 +208,8 @@ export default function ChatListScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
-      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
+      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
+      <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Image source={require('../../assets/logo.png')} style={styles.headerLogo} resizeMode="contain" />
           <View>
@@ -141,27 +224,27 @@ export default function ChatListScreen({ navigation }) {
           </View>
         </View>
         <TouchableOpacity onPress={() => { setSearching(true); setTimeout(() => searchRef.current?.focus(), 100); }}>
-          <Ionicons name="search" size={22} color="#003d20" />
+          <Ionicons name="search" size={22} color="#E8F4F8" />
         </TouchableOpacity>
-      </LinearGradient>
+      </View>
 
       {searching && (
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#888" style={{ marginRight: 8 }} />
+          <Ionicons name="search" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
           <TextInput
             ref={searchRef}
             style={styles.searchInput}
             placeholder={t('search') + ' chats...'}
             value={search}
             onChangeText={setSearch}
-            placeholderTextColor="#aaa"
+            placeholderTextColor="#4a7fa5"
             autoFocus
             lang={locale}
             autoCorrect={true}
             keyboardType="default"
           />
           <TouchableOpacity onPress={() => { setSearch(''); setSearching(false); Keyboard.dismiss(); }}>
-            <Ionicons name="close" size={20} color="#888" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
@@ -178,10 +261,13 @@ export default function ChatListScreen({ navigation }) {
             </Text>
           </View>
         ) : null}
-        renderItem={({ item }) => {          const name = getOtherName(item);
+        renderItem={({ item }) => {
+          const name = getOtherName(item);
           const preview = item.lastMessage?.text || '';
           const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
           const unread = getUnreadCount(item);
+          const contactUid = getOtherId(item);
+          const isOnline = !item.isGroup && contactUid && onlineMap[contactUid] === true;
           return (
             <TouchableOpacity
               style={styles.chatItem}
@@ -195,11 +281,14 @@ export default function ChatListScreen({ navigation }) {
                 });
               }}
             >
-              <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
-                {item.isGroup
-                  ? <Ionicons name="people" size={22} color="#fff" />
-                  : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
-                }
+              <View style={styles.avatarContainer}>
+                <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
+                  {item.isGroup
+                    ? <Ionicons name="people" size={22} color="#fff" />
+                    : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+                  }
+                </View>
+                {isOnline && <View style={styles.onlineDot} />}
               </View>
               <View style={styles.chatInfo}>
                 <View style={styles.chatTop}>
@@ -221,7 +310,7 @@ export default function ChatListScreen({ navigation }) {
         ItemSeparatorComponent={() => <View style={styles.sep} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="chatbubbles-outline" size={64} color="#ccc" />
+            <Ionicons name="chatbubbles-outline" size={64} color="#4a7fa5" />
             <Text style={styles.emptyText}>{t('noChats')}</Text>
             <Text style={styles.emptyHint}>{t('startConversation')}</Text>
           </View>
@@ -236,35 +325,68 @@ export default function ChatListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0D0D1A' },
-  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  root: { flex: 1, backgroundColor: '#060d14' },
+  header: {
+    paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    paddingBottom: 14,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0d1b2a',
+  },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   headerLogo: { width: 36, height: 36, borderRadius: 6 },
-  appName: { color: '#003d20', fontSize: 18, fontWeight: 'bold' },
-  tagline: { color: '#003d20', fontSize: 11, fontStyle: 'italic' },
+  appName: { color: '#E8F4F8', fontSize: 18, fontWeight: 'bold' },
+  tagline: { color: '#4a7fa5', fontSize: 11, fontStyle: 'italic' },
   missedCallBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#c62828', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, gap: 4, alignSelf: 'flex-start' },
   missedCallText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   missedBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#c62828', paddingHorizontal: 16, paddingVertical: 10 },
   missedBannerText: { color: '#fff', fontSize: 13, fontWeight: '600', flex: 1 },
-  searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E', margin: 10, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
-  searchInput: { flex: 1, fontSize: 15, color: '#E8E8F0' },
-  chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#1A1A2E', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', elevation: 4, shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
-  avatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+  searchBar: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#0d1b2a', margin: 10, borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 8,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)',
+  },
+  searchInput: { flex: 1, fontSize: 15, color: '#E8F4F8' },
+  chatItem: {
+    flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12,
+    backgroundColor: '#0f2033',
+  },
+  avatarContainer: { position: 'relative' },
+  avatar: {
+    width: 50, height: 50, borderRadius: 25,
+    backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center',
+  },
   avatarText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  onlineDot: {
+    position: 'absolute', bottom: 1, right: 1,
+    width: 10, height: 10, borderRadius: 5,
+    backgroundColor: '#00A86B',
+    borderWidth: 2, borderColor: '#0f2033',
+  },
   chatInfo: { flex: 1 },
   chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
   chatBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  chatName: { fontSize: 15, fontWeight: '600', color: '#E8E8F0', flex: 1 },
+  chatName: { fontSize: 15, fontWeight: '600', color: '#E8F4F8', flex: 1 },
   chatNameBold: { fontWeight: '800' },
-  chatTime: { fontSize: 11, color: '#8888A0' },
+  chatTime: { fontSize: 11, color: '#4a7fa5' },
   chatTimeGreen: { color: '#00A86B', fontWeight: '700' },
-  chatPreview: { fontSize: 13, color: '#8888A0', flex: 1 },
-  chatPreviewBold: { fontWeight: '700', color: '#8888A0' },
+  chatPreview: { fontSize: 13, color: '#4a7fa5', flex: 1 },
+  chatPreviewBold: { fontWeight: '700', color: '#4a7fa5' },
   sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 76 },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
-  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0', marginTop: 16 },
-  emptyHint: { fontSize: 13, color: '#8888A0', marginTop: 6 },
-  fab: { position: 'absolute', bottom: 24, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center', elevation: 6 },
-  unreadBadge: { backgroundColor: '#00A86B', borderRadius: 12, minWidth: 22, height: 22, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5 },
+  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8', marginTop: 16 },
+  emptyHint: { fontSize: 13, color: '#4a7fa5', marginTop: 6 },
+  fab: {
+    position: 'absolute', bottom: 24, right: 20,
+    width: 56, height: 56, borderRadius: 28,
+    backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center', elevation: 6,
+  },
+  unreadBadge: {
+    backgroundColor: '#00A86B', borderRadius: 12,
+    minWidth: 22, height: 22, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5,
+  },
   unreadBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
 });
