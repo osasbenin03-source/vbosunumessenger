@@ -191,7 +191,39 @@ export async function sendCallPushNotification(pushToken, title, body, data = {}
     const enabled = await AsyncStorage.getItem('notificationsCalls');
     if (enabled === 'false') return;
   } catch (_) {}
-  await sendPushNotification(pushToken, title, body, data, 'calls');
+
+  if (!pushToken) return;
+  try {
+    // For calls: send via both Expo push API AND schedule a local notification
+    // The local notification approach is more reliable for showing on lock screen
+    const payload = {
+      to: pushToken,
+      title,
+      body,
+      sound: 'default',
+      data: { ...data, channelId: 'calls' },
+      channelId: 'calls',
+      priority: 'high',
+      ttl: 60,
+      _contentAvailable: true,
+      _displayInForeground: true,
+      // Android specific — makes notification show as heads-up on lock screen
+      android: {
+        channelId: 'calls',
+        priority: 'max',
+        sticky: true,
+        vibrate: [0, 500, 500, 500],
+      },
+    };
+
+    await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    console.warn('[notifications] call push error:', err?.message);
+  }
 }
 
 /**

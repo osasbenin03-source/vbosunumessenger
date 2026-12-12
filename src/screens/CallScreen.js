@@ -40,7 +40,21 @@ export default function CallScreen({ navigation, route }) {
   const appStateRef = useRef(AppState.currentState);
 
   const panRef = useRef(null);
-  const answeredRef = useRef(false); // prevent double-answer
+  const answeredRef = useRef(false);
+  const callbacksRef = useRef(null); // store callbacks so handleAnswer can use same object
+
+  // Build callbacks once and store in ref
+  if (!callbacksRef.current) {
+    callbacksRef.current = {
+      onLocalStream: s => setLocalStream(s),
+      onRemoteStream: s => { setRemoteStream(s); stopRingtone(); setConnected(true); },
+      onStateChange: status => {
+        if (['ended', 'declined', 'missed'].includes(status)) {
+          stopRingtone(); cleanupCall(); navigation.goBack();
+        }
+      },
+    };
+  }
 
   if (!panRef.current) {
     panRef.current = PanResponder.create({
@@ -48,11 +62,8 @@ export default function CallScreen({ navigation, route }) {
       onMoveShouldSetPanResponder: () => !connected && isCallee,
       onPanResponderRelease: (evt, gestureState) => {
         if (!connected && isCallee) {
-          if (gestureState.dx > 50) {
-            handleAnswer();
-          } else if (gestureState.dx < -50) {
-            handleEnd();
-          }
+          if (gestureState.dx > 50) handleAnswer();
+          else if (gestureState.dx < -50) handleEnd();
         }
       },
     });
@@ -62,17 +73,28 @@ export default function CallScreen({ navigation, route }) {
     if (answeredRef.current) return;
     answeredRef.current = true;
     stopRingtone();
-    // Now actually connect the WebRTC call
     if (callId && user?.uid) {
-      answerCall(callId, user.uid, {
-        onLocalStream: s => setLocalStream(s),
-        onRemoteStream: s => { setRemoteStream(s); stopRingtone(); setConnected(true); },
-        onStateChange: status => {
-          if (['ended', 'declined', 'missed'].includes(status)) {
-            stopRingtone(); cleanup(); navigation.goBack();
-          }
-        },
-      }).catch(err => setCallError(err.message));
+      try {
+        await answerCall(callId, user.uid, callbacksRef.current);
+      } catch (err) {
+        setCallError(err.message);
+      }
+    }
+  }
+
+  async function handleSendMessage() {
+    // Decline call and go to chat
+    stopRingtone();
+    cleanupCall();
+    try { await declineCall(callId); } catch (_) {}
+    navigation.goBack();
+    // Navigate to chat with the caller
+    if (callerId) {
+      navigation.navigate('Chat', {
+        chatId: null,
+        chatName: callerName || 'Unknown',
+        contactUid: callerId,
+      });
     }
   }
 
@@ -140,24 +162,6 @@ export default function CallScreen({ navigation, route }) {
     let cancelled = false;
     let missedTimer = null;
 
-    const callbacks = {
-      onLocalStream: s => { if (!cancelled) setLocalStream(s); },
-      onRemoteStream: s => {
-        if (!cancelled) {
-          setRemoteStream(s);
-          stopRingtone();
-          setConnected(true);
-        }
-      },
-      onStateChange: status => {
-        if (!cancelled && ['ended', 'declined', 'missed'].includes(status)) {
-          stopRingtone();
-          cleanup();
-          navigation.goBack();
-        }
-      },
-    };
-
     (async () => {
       try {
         await Audio.setAudioModeAsync({
@@ -174,7 +178,7 @@ export default function CallScreen({ navigation, route }) {
       }
 
       if (isCallee) {
-        // Play ringtone and WAIT — do NOT call answerCall here
+        // Play ringtone and WAIT for user to tap Accept
         let ring = 'classic_ring';
         try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
         playRingtone(ring).catch(() => {});
@@ -187,34 +191,32 @@ export default function CallScreen({ navigation, route }) {
           }
         }, 45000);
       } else {
-        // Caller: start the call
+        // Caller: start the call with shared callbacks
         playRingback().catch(() => {});
-        startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
+        startCall(callId, callerId, callerName, calleeId, callType, callbacksRef.current).catch(err => {
           if (!cancelled) { stopRingtone(); setCallError(err.message); }
         });
       }
     })();
 
-    // Firestore listener — ALWAYS created for both caller and callee
+    // Firestore listener for BOTH caller and callee
     const unsub = onSnapshot(doc(db, 'calls', callId), snap => {
       if (!snap.exists()) return;
       const data = snap.data();
       const status = data?.status;
 
-      // Caller: when callee's device is ringing (status still 'ringing' but callee joined)
       if (!isCallee && status === 'ringing' && data?.calleeJoined) {
         setCalleeRinging(true);
       }
-
       if (status === 'active') {
         stopRingtone();
-        if (!connected) setConnected(true);
+        setConnected(true);
       }
       if (['ended', 'declined', 'missed'].includes(status)) {
         if (isCallee && !answeredRef.current) writeMissedCall();
         stopRingtone();
         clearTimeout(missedTimer);
-        cleanup();
+        cleanupCall();
         navigation.goBack();
       }
     });
@@ -415,6 +417,11 @@ export default function CallScreen({ navigation, route }) {
                   <Ionicons name="call" size={28} color="#fff" />
                 </TouchableOpacity>
               </View>
+              {/* Send message instead of answering */}
+              <TouchableOpacity style={styles.msgInsteadBtn} onPress={handleSendMessage}>
+                <Ionicons name="chatbubble-outline" size={16} color="#4a7fa5" />
+                <Text style={styles.msgInsteadText}>Send a message</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             <>
@@ -605,6 +612,8 @@ const styles = StyleSheet.create({
   incomingBtns: { flexDirection: 'row', justifyContent: 'center', gap: 60, alignItems: 'center' },
   declineBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
   answerBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+  msgInsteadBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(74,127,165,0.3)' },
+  msgInsteadText: { color: '#4a7fa5', fontSize: 13 },
 
   // Video call bottom pill bar
   videoControlsBar: {
