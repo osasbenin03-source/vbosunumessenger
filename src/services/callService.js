@@ -167,7 +167,9 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
   // Send push notification to callee so their device rings even if app is background
   try {
     const calleeSnap = await getDoc(doc(db, 'users', calleeId));
-    const calleeToken = calleeSnap.data()?.expoPushToken;
+    const calleeData = calleeSnap.data();
+    // Prefer FCM token for direct V1 delivery (works when app is killed)
+    const calleeToken = calleeData?.fcmToken || calleeData?.expoPushToken;
     if (calleeToken) {
       await sendCallPushNotification(
         calleeToken,

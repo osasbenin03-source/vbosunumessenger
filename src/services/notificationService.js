@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { sendFCMV1Notification } from './fcmService';
 
 // Configure how notifications appear when the app is foregrounded
 Notifications.setNotificationHandler({
@@ -58,7 +59,7 @@ export async function registerForPushNotifications(uid) {
     // Save token to Firestore so other users can send us notifications
     await setDoc(doc(db, 'users', uid), { expoPushToken }, { merge: true });
 
-    // Also save native FCM token for direct FCM sending
+    // Also save native FCM token for direct FCM V1 sending (better background delivery)
     try {
       const nativeTokenData = await Notifications.getDevicePushTokenAsync();
       if (nativeTokenData?.data) {
@@ -107,6 +108,24 @@ export async function registerForPushNotifications(uid) {
  */
 export async function sendPushNotification(pushToken, title, body, data = {}, channelId = 'default') {
   if (!pushToken) return;
+  
+  // Try FCM V1 first (works when app is killed — proper background wakeup)
+  // pushToken here is the FCM device token (saved as fcmToken in Firestore)
+  if (pushToken.startsWith('ExponentPushToken')) {
+    // This is an Expo token — use Expo push API
+    await sendViaExpoPush(pushToken, title, body, data, channelId);
+  } else {
+    // This is a raw FCM token — use FCM V1 directly
+    const sent = await sendFCMV1Notification(pushToken, title, body, data, channelId);
+    if (!sent) {
+      // Fallback to Expo push
+      await sendViaExpoPush(pushToken, title, body, data, channelId);
+    }
+  }
+}
+
+async function sendViaExpoPush(pushToken, title, body, data, channelId) {
+  if (!pushToken) return;
   try {
     const payload = {
       to: pushToken,
@@ -122,7 +141,6 @@ export async function sendPushNotification(pushToken, title, body, data = {}, ch
       badge: channelId === 'default' ? 1 : undefined,
     };
 
-    // Group notifications by chat on iOS (threadId) and Android (tag)
     if (data.chatId) {
       payload.threadId = data.chatId;
       payload.tag = data.chatId;
@@ -135,7 +153,7 @@ export async function sendPushNotification(pushToken, title, body, data = {}, ch
       body: JSON.stringify(payload),
     });
   } catch (err) {
-    console.warn('[notifications] send error:', err?.message);
+    console.warn('[notifications] expo push error:', err?.message);
   }
 }
 

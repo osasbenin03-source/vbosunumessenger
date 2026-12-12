@@ -112,7 +112,8 @@ export async function sendMessage(chatId, { senderId, text, type = 'text', media
         } catch (_) {}
         try {
           const userSnap = await getDoc(doc(db, 'users', uid));
-          const pushToken = userSnap.data()?.expoPushToken;
+          // Prefer FCM token for direct V1 delivery (works when app is killed)
+          const pushToken = userSnap.data()?.fcmToken || userSnap.data()?.expoPushToken;
           if (pushToken) {
             // Fetch sender display name for the notification title
             let senderName = 'New message';
