@@ -4,19 +4,21 @@ let _sound = null;
 let _ringbackInterval = null;
 
 export const RINGTONE_OPTIONS = [
-  { label: 'Classic Double Ring', value: 'classic_ring', url: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3' },
-  { label: 'Old Telephone Bell', value: 'old_telephone', url: 'https://assets.mixkit.co/active_storage/sfx/2306/2306-preview.mp3' },
-  { label: 'Marimba', value: 'marimba', url: 'https://assets.mixkit.co/active_storage/sfx/2316/2316-preview.mp3' },
-  { label: 'Soft Chime', value: 'chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
-  { label: 'Bell Tower', value: 'bell_tower', url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
-  { label: 'Digital Buzz', value: 'digital_buzz', url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3' },
-  { label: 'Retro Game', value: 'retro_game', url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
-  { label: 'Sci-Fi Alert', value: 'scifi_alert', url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3' },
-  { label: 'Soft Bells', value: 'soft_bells', url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3' },
-  { label: 'Upbeat', value: 'upbeat', url: 'https://assets.mixkit.co/active_storage/sfx/2870/2870-preview.mp3' },
-  { label: 'Piano Melody', value: 'piano', url: 'https://assets.mixkit.co/active_storage/sfx/2315/2315-preview.mp3' },
-  { label: 'Guitar', value: 'guitar', url: 'https://assets.mixkit.co/active_storage/sfx/2317/2317-preview.mp3' },
-  { label: 'Silent', value: 'silent', url: null },
+  { label: 'Classic Bell',      value: 'classic_ring',  url: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3' },
+  { label: 'Old Phone',         value: 'old_telephone', url: 'https://assets.mixkit.co/active_storage/sfx/2306/2306-preview.mp3' },
+  { label: 'Marimba',           value: 'marimba',       url: 'https://assets.mixkit.co/active_storage/sfx/2316/2316-preview.mp3' },
+  { label: 'Morning Chime',     value: 'chime',         url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
+  { label: 'Bell Tower',        value: 'bell_tower',    url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
+  { label: 'Digital',          value: 'digital_buzz',  url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3' },
+  { label: 'Retro',             value: 'retro_game',    url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
+  { label: 'Sci-Fi',            value: 'scifi_alert',   url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3' },
+  { label: 'Soft Bells',        value: 'soft_bells',    url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3' },
+  { label: 'Upbeat',            value: 'upbeat',        url: 'https://assets.mixkit.co/active_storage/sfx/2870/2870-preview.mp3' },
+  { label: 'Piano',             value: 'piano',         url: 'https://assets.mixkit.co/active_storage/sfx/2315/2315-preview.mp3' },
+  { label: 'Acoustic Guitar',   value: 'guitar',        url: 'https://assets.mixkit.co/active_storage/sfx/2317/2317-preview.mp3' },
+  { label: 'Breeze',            value: 'breeze',        url: 'https://assets.mixkit.co/active_storage/sfx/2871/2871-preview.mp3' },
+  { label: 'Zen',               value: 'zen',           url: 'https://assets.mixkit.co/active_storage/sfx/2872/2872-preview.mp3' },
+  { label: 'Silent',            value: 'silent',        url: null },
 ];
 
 // Ringback tone played on the CALLER'S side while waiting for answer.

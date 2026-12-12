@@ -6,11 +6,25 @@ const SUPABASE_ANON_KEY = Constants.expoConfig?.extra?.SUPABASE_ANON_KEY || 'sb_
 const BUCKET = 'media';
 
 export async function uploadMedia(uri, type, folder = 'general') {
-  // Verify the file exists before attempting upload
-  const info = await FileSystem.getInfoAsync(uri);
-  if (!info.exists) throw new Error('File not found: ' + uri);
+  // On Android, ImagePicker/DocumentPicker return content:// URIs.
+  // FileSystem.uploadAsync needs a file:// URI — copy to cache first.
+  let fileUri = uri;
+  if (uri && uri.startsWith('content://')) {
+    try {
+      const ext = type === 'audio' ? 'm4a' : (uri.split('.').pop()?.toLowerCase().split('?')[0] || (type === 'image' ? 'jpg' : 'mp4'));
+      const dest = `${FileSystem.cacheDirectory}upload_${Date.now()}.${ext}`;
+      await FileSystem.copyAsync({ from: uri, to: dest });
+      fileUri = dest;
+    } catch (copyErr) {
+      console.warn('[media] content:// copy failed, trying original URI:', copyErr?.message);
+    }
+  }
 
-  const ext = type === 'audio' ? 'm4a' : (uri.split('.').pop()?.toLowerCase() || (type === 'image' ? 'jpg' : 'mp4'));
+  // Verify the file exists before attempting upload
+  const info = await FileSystem.getInfoAsync(fileUri);
+  if (!info.exists) throw new Error('File not found: ' + fileUri);
+
+  const ext = type === 'audio' ? 'm4a' : (fileUri.split('.').pop()?.toLowerCase().split('?')[0] || (type === 'image' ? 'jpg' : 'mp4'));
   const filename = `${folder}/${Date.now()}.${ext}`;
 
   // URL format: .../storage/v1/object/<bucket>/<filename>

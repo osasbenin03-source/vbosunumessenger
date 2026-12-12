@@ -28,6 +28,7 @@ export default function CallScreen({ navigation, route }) {
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [callError, setCallError] = useState(null);
+  const [calleeRinging, setCalleeRinging] = useState(false); // true once callee's device is ringing
 
   const isVideo = callType === 'video';
   const [cameraOn, setCameraOn] = useState(isVideo);
@@ -39,6 +40,8 @@ export default function CallScreen({ navigation, route }) {
   const appStateRef = useRef(AppState.currentState);
 
   const panRef = useRef(null);
+  const answeredRef = useRef(false); // prevent double-answer
+
   if (!panRef.current) {
     panRef.current = PanResponder.create({
       onStartShouldSetPanResponder: () => !connected && isCallee,
@@ -56,8 +59,21 @@ export default function CallScreen({ navigation, route }) {
   }
 
   async function handleAnswer() {
+    if (answeredRef.current) return;
+    answeredRef.current = true;
     stopRingtone();
-    setConnected(true);
+    // Now actually connect the WebRTC call
+    if (callId && user?.uid) {
+      answerCall(callId, user.uid, {
+        onLocalStream: s => setLocalStream(s),
+        onRemoteStream: s => { setRemoteStream(s); stopRingtone(); setConnected(true); },
+        onStateChange: status => {
+          if (['ended', 'declined', 'missed'].includes(status)) {
+            stopRingtone(); cleanup(); navigation.goBack();
+          }
+        },
+      }).catch(err => setCallError(err.message));
+    }
   }
 
   async function writeMissedCall() {
@@ -122,6 +138,7 @@ export default function CallScreen({ navigation, route }) {
   useEffect(() => {
     if (!user?.uid || !callId) return;
     let cancelled = false;
+    let missedTimer = null;
 
     const callbacks = {
       onLocalStream: s => { if (!cancelled) setLocalStream(s); },
@@ -134,9 +151,6 @@ export default function CallScreen({ navigation, route }) {
       },
       onStateChange: status => {
         if (!cancelled && ['ended', 'declined', 'missed'].includes(status)) {
-          if (isCallee && !connected && status === 'missed') {
-            writeMissedCall();
-          }
           stopRingtone();
           cleanup();
           navigation.goBack();
@@ -146,60 +160,60 @@ export default function CallScreen({ navigation, route }) {
 
     (async () => {
       try {
-        // Default: audio through earpiece (like a real phone call).
-        // User can switch to speaker by pressing the Speaker button.
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: true,
           playsInSilentModeIOS: true,
           staysActiveInBackground: true,
-          playThroughEarpieceAndroid: true,  // earpiece by default
+          playThroughEarpieceAndroid: true,
           shouldDuckAndroid: false,
         });
       } catch (_) {}
 
-      // 2.1 — Request camera permission before video call starts
       if (isVideo) {
-        try {
-          await Camera.requestCameraPermissionsAsync();
-        } catch (_) {}
+        try { await Camera.requestCameraPermissionsAsync(); } catch (_) {}
       }
 
       if (isCallee) {
+        // Play ringtone and WAIT — do NOT call answerCall here
         let ring = 'classic_ring';
         try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
         playRingtone(ring).catch(() => {});
-        const missedTimeout = setTimeout(() => {
-          if (!cancelled && !connected) {
+        // Auto-miss after 45s
+        missedTimer = setTimeout(() => {
+          if (!cancelled && !answeredRef.current) {
             writeMissedCall();
+            stopRingtone();
+            navigation.goBack();
           }
-        }, 30000);
-        answerCall(callId, user.uid, callbacks).catch(err => {
-          clearTimeout(missedTimeout);
-          if (!cancelled) { stopRingtone(); setCallError(err.message); }
-        });
+        }, 45000);
       } else {
+        // Caller: start the call
         playRingback().catch(() => {});
         startCall(callId, callerId, callerName, calleeId, callType, callbacks).catch(err => {
-          if (!cancelled) {
-            stopRingtone();
-            setCallError(err.message);
-          }
+          if (!cancelled) { stopRingtone(); setCallError(err.message); }
         });
       }
     })();
 
+    // Firestore listener — ALWAYS created for both caller and callee
     const unsub = onSnapshot(doc(db, 'calls', callId), snap => {
       if (!snap.exists()) return;
-      const status = snap.data()?.status;
+      const data = snap.data();
+      const status = data?.status;
+
+      // Caller: when callee's device is ringing (status still 'ringing' but callee joined)
+      if (!isCallee && status === 'ringing' && data?.calleeJoined) {
+        setCalleeRinging(true);
+      }
+
       if (status === 'active') {
         stopRingtone();
         if (!connected) setConnected(true);
       }
       if (['ended', 'declined', 'missed'].includes(status)) {
-        if (isCallee && !connected) {
-          writeMissedCall();
-        }
+        if (isCallee && !answeredRef.current) writeMissedCall();
         stopRingtone();
+        clearTimeout(missedTimer);
         cleanup();
         navigation.goBack();
       }
@@ -207,6 +221,7 @@ export default function CallScreen({ navigation, route }) {
 
     return () => {
       cancelled = true;
+      clearTimeout(missedTimer);
       stopRingtone();
       unsub();
     };
@@ -328,7 +343,15 @@ export default function CallScreen({ navigation, route }) {
             </View>
             <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
             <Text style={styles.status}>
-              {callError ? '⚠️ Connection failed' : connected ? `Connected ${formatTime(seconds)}` : isCallee ? 'Ringing...' : 'Calling...'}
+              {callError
+                ? '⚠️ Connection failed'
+                : connected
+                  ? `Connected ${formatTime(seconds)}`
+                  : isCallee
+                    ? 'Incoming call...'
+                    : calleeRinging
+                      ? 'Ringing...'
+                      : 'Calling...'}
             </Text>
           </View>
         </>
