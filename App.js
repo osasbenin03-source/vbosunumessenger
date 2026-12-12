@@ -11,6 +11,7 @@ import AppNavigator from './src/navigation/AppNavigator';
 import { listenForIncomingCalls } from './src/services/callService';
 import { registerForPushNotifications, registerNotificationCategories, setReplySender } from './src/services/notificationService';
 import { sendMessage } from './src/services/messagingService';
+import { checkForUpdate } from './src/services/updateService';
 import { getAuth } from 'firebase/auth';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import { ThemeProvider } from './src/contexts/ThemeContext';
@@ -34,6 +35,9 @@ export default function App() {
         await AsyncStorage.setItem('permissionsRequested', 'true').catch(() => {});
       }
     }).catch(() => {});
+
+    // Check for app updates silently in background
+    checkForUpdate().catch(() => {});
 
     const auth = getAuth();
     let callUnsub = null;
