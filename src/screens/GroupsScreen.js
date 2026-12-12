@@ -4,7 +4,6 @@ import {
   TextInput, StatusBar, Modal, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../hooks/useAuth';
 import { listenChatList, createGroup } from '../services/messagingService';
 import { searchContacts } from '../services/contactsService';
@@ -88,10 +87,10 @@ export default function GroupsScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
-      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
+      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
+      <View style={styles.header}>
         <Text style={styles.headerTitle}>Groups</Text>
-      </LinearGradient>
+      </View>
 
       <FlatList
         data={groups}
@@ -120,7 +119,7 @@ export default function GroupsScreen({ navigation }) {
         ItemSeparatorComponent={() => <View style={styles.sep} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="people-outline" size={64} color="#ccc" />
+            <Ionicons name="people-outline" size={64} color="#4a7fa5" />
             <Text style={styles.emptyText}>No groups yet</Text>
             <Text style={styles.emptyHint}>Tap + to create a group</Text>
           </View>
@@ -138,7 +137,7 @@ export default function GroupsScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Create Group</Text>
               <TouchableOpacity onPress={() => { setShowCreate(false); setGroupName(''); setSelectedMembers([]); setMemberQuery(''); }}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
 
@@ -147,7 +146,7 @@ export default function GroupsScreen({ navigation }) {
               placeholder="Group name"
               value={groupName}
               onChangeText={setGroupName}
-              placeholderTextColor="#aaa"
+              placeholderTextColor="#4a7fa5"
             />
 
             {selectedMembers.length > 0 && (
@@ -166,10 +165,10 @@ export default function GroupsScreen({ navigation }) {
               placeholder="Search members by name or number..."
               value={memberQuery}
               onChangeText={setMemberQuery}
-              placeholderTextColor="#aaa"
+              placeholderTextColor="#4a7fa5"
             />
 
-            {searching && <ActivityIndicator color="#008751" style={{ marginVertical: 8 }} />}
+            {searching && <ActivityIndicator color="#00A86B" style={{ marginVertical: 8 }} />}
 
             <FlatList
               data={searchResults}
@@ -186,7 +185,7 @@ export default function GroupsScreen({ navigation }) {
                       <Text style={styles.resultName}>{item.displayName || 'User'}</Text>
                       <Text style={styles.resultPhone}>{item.phoneNumber}</Text>
                     </View>
-                    {selected && <Ionicons name="checkmark-circle" size={22} color="#008751" />}
+                    {selected && <Ionicons name="checkmark-circle" size={22} color="#00A86B" />}
                   </TouchableOpacity>
                 );
               }}
@@ -207,36 +206,36 @@ export default function GroupsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0D0D1A' },
-  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16 },
-  headerTitle: { color: '#003d20', fontSize: 20, fontWeight: 'bold' },
-  chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#1A1A2E', elevation: 4, shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8 },
+  root: { flex: 1, backgroundColor: '#060d14' },
+  header: { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 16, backgroundColor: '#0d1b2a' },
+  headerTitle: { color: '#E8F4F8', fontSize: 20, fontWeight: 'bold' },
+  chatItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#0f2033' },
   avatar: { backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#fff', fontWeight: 'bold' },
   chatInfo: { flex: 1 },
   chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 },
-  chatName: { fontSize: 15, fontWeight: '700', color: '#E8E8F0', flex: 1 },
-  chatTime: { fontSize: 11, color: '#8888A0' },
+  chatName: { fontSize: 15, fontWeight: '700', color: '#E8F4F8', flex: 1 },
+  chatTime: { fontSize: 11, color: '#4a7fa5' },
   memberCount: { fontSize: 12, color: '#00A86B', marginBottom: 1 },
-  chatPreview: { fontSize: 13, color: '#8888A0' },
+  chatPreview: { fontSize: 13, color: '#4a7fa5' },
   sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 76 },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
-  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0', marginTop: 16 },
-  emptyHint: { fontSize: 13, color: '#8888A0', marginTop: 6 },
+  emptyText: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8', marginTop: 16 },
+  emptyHint: { fontSize: 13, color: '#4a7fa5', marginTop: 6 },
   fab: { position: 'absolute', bottom: 24, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center', elevation: 6 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  modalBox: { backgroundColor: '#1A1A2E', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '90%' },
+  modalBox: { backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '90%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
-  input: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 10, padding: 12, fontSize: 15, color: '#E8E8F0', marginBottom: 10, backgroundColor: '#16213E' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
+  input: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 10, padding: 12, fontSize: 15, color: '#E8F4F8', marginBottom: 10, backgroundColor: 'rgba(255,255,255,0.07)' },
   selectedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#00A86B', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, gap: 4 },
   chipText: { color: '#fff', fontSize: 13 },
   resultRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
   resultAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   resultAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  resultName: { fontSize: 14, fontWeight: '600', color: '#E8E8F0' },
-  resultPhone: { fontSize: 12, color: '#8888A0' },
+  resultName: { fontSize: 14, fontWeight: '600', color: '#E8F4F8' },
+  resultPhone: { fontSize: 12, color: '#4a7fa5' },
   createBtn: { backgroundColor: '#00A86B', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 12 },
   createBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
 });

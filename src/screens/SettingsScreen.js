@@ -15,6 +15,7 @@ import { useAuth } from '../hooks/useAuth';
 import { RINGTONE_OPTIONS } from '../services/ringtone';
 import { useLanguage } from '../i18n/LanguageContext';
 import translations from '../i18n/translations';
+import { useTheme } from '../contexts/ThemeContext';
 
 const storage = getStorage(app);
 const APP_VERSION = '1.0.0';
@@ -32,6 +33,7 @@ const NOTIFICATION_TONE_OPTIONS = [
 export default function SettingsScreen({ navigation }) {
   const { user } = useAuth();
   const { selectedLanguage, setLanguage } = useLanguage();
+  const { theme, toggleTheme } = useTheme();
   const LANGUAGE_LIST = Object.entries(translations).map(([code, val]) => ({
     code, name: val.name, region: val.region || '',
   }));
@@ -71,6 +73,9 @@ export default function SettingsScreen({ navigation }) {
   // Privacy
   const [readReceipts, setReadReceipts] = useState(true);
 
+  // Font size
+  const [fontSize, setFontSize] = useState(15);
+
   // Two-step verification
   const [showTwoStepModal, setShowTwoStepModal] = useState(false);
   const [twoStepPin, setTwoStepPin] = useState('');
@@ -85,18 +90,20 @@ export default function SettingsScreen({ navigation }) {
 
   async function loadSettings() {
     try {
-      const [nm, nc, rt, nt, rr] = await Promise.all([
+      const [nm, nc, rt, nt, rr, fs] = await Promise.all([
         AsyncStorage.getItem('notificationsMessages'),
         AsyncStorage.getItem('notificationsCalls'),
         AsyncStorage.getItem('ringtone'),
         AsyncStorage.getItem('notificationTone'),
         AsyncStorage.getItem('readReceipts'),
+        AsyncStorage.getItem('fontSize'),
       ]);
       if (nm !== null) setNotifMessages(nm !== 'false');
       if (nc !== null) setNotifCalls(nc !== 'false');
       if (rt) setRingtone(rt);
       if (nt) setNotificationTone(nt);
       if (rr !== null) setReadReceipts(rr !== 'false');
+      if (fs) setFontSize(parseInt(fs, 10));
     } catch (_) {}
   }
 
@@ -176,6 +183,11 @@ export default function SettingsScreen({ navigation }) {
   async function toggleReadReceipts(value) {
     setReadReceipts(value);
     await AsyncStorage.setItem('readReceipts', value ? 'true' : 'false').catch(() => {});
+  }
+
+  async function selectFontSize(size) {
+    setFontSize(size);
+    await AsyncStorage.setItem('fontSize', String(size)).catch(() => {});
   }
 
   // ── Two-step PIN ──────────────────────────────────────────────────────────
@@ -490,6 +502,33 @@ export default function SettingsScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
+        {/* ── FONT SIZE ───────────────────────────────────────────────── */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>CHAT FONT SIZE</Text>
+          {[{ label: 'Small', size: 13 }, { label: 'Medium', size: 15 }, { label: 'Large', size: 17 }].map(opt => (
+            <TouchableOpacity
+              key={opt.size}
+              style={styles.row}
+              onPress={() => selectFontSize(opt.size)}
+            >
+              <Ionicons
+                name={fontSize === opt.size ? 'radio-button-on' : 'radio-button-off'}
+                size={22}
+                color={fontSize === opt.size ? '#00A86B' : '#4a7fa5'}
+              />
+              <View style={styles.rowRight}>
+                <Text style={[styles.rowText, fontSize === opt.size && { color: '#00A86B', fontWeight: '700' }]}>
+                  {opt.label}
+                </Text>
+                <Text style={[styles.rowSub, { fontSize: opt.size - 2 }]}>
+                  Preview text at {opt.size}px
+                </Text>
+              </View>
+              {fontSize === opt.size && <Ionicons name="checkmark" size={20} color="#00A86B" />}
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {/* ── PRIVACY ─────────────────────────────────────────────────── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>PRIVACY</Text>
@@ -516,6 +555,17 @@ export default function SettingsScreen({ navigation }) {
         {/* ── ABOUT ───────────────────────────────────────────────────── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>ABOUT</Text>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => toggleTheme(theme.mode === 'dark' ? 'light' : 'dark')}
+          >
+            <Ionicons name="contrast-outline" size={22} color="#4a7fa5" />
+            <View style={styles.rowRight}>
+              <Text style={styles.rowText}>Theme</Text>
+              <Text style={styles.rowSub}>{theme.mode === 'dark' ? 'Dark' : 'Light'}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+          </TouchableOpacity>
           <View style={styles.row}>
             <Ionicons name="information-circle-outline" size={22} color="#4a7fa5" />
             <View style={styles.rowRight}>

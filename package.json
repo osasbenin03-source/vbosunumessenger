@@ -38,7 +38,9 @@
     "react-native-webrtc": "^118.0.7"
   },
   "devDependencies": {
-    "@babel/core": "^7.20.0"
+    "@babel/core": "^7.20.0",
+    "eslint": "^8.57.0",
+    "eslint-config-expo": "~7.1.2"
   },
   "private": true
 }

@@ -1,20 +1,41 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet, Alert } from 'react-native';
+import { StyleSheet } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Audio } from 'expo-av';
+import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import AppNavigator from './src/navigation/AppNavigator';
-import { listenForIncomingCalls, declineCall } from './src/services/callService';
+import { listenForIncomingCalls } from './src/services/callService';
 import { registerForPushNotifications, registerNotificationCategories, setReplySender } from './src/services/notificationService';
 import { sendMessage } from './src/services/messagingService';
-import { playRingtone, stopRingtone } from './src/services/ringtone';
+import { playRingtone } from './src/services/ringtone';
 import { getAuth } from 'firebase/auth';
 import { LanguageProvider } from './src/i18n/LanguageContext';
+import { ThemeProvider } from './src/contexts/ThemeContext';
+
+async function requestAllPermissions() {
+  await Audio.requestPermissionsAsync().catch(() => {});
+  await ImagePicker.requestCameraPermissionsAsync().catch(() => {});
+  await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
+  await Location.requestForegroundPermissionsAsync().catch(() => {});
+  await Notifications.requestPermissionsAsync().catch(() => {});
+}
 
 export default function App() {
   const navigationRef = useRef(null);
 
   useEffect(() => {
+    // One-time permissions on first launch
+    AsyncStorage.getItem('permissionsRequested').then(async val => {
+      if (!val) {
+        await requestAllPermissions();
+        await AsyncStorage.setItem('permissionsRequested', 'true').catch(() => {});
+      }
+    }).catch(() => {});
+
     const auth = getAuth();
     let callUnsub = null;
 
@@ -41,39 +62,19 @@ export default function App() {
 
         callUnsub = listenForIncomingCalls(user.uid, call => {
           console.log('[App] Incoming call:', call.callId);
-          // Play ringtone while alert is showing
-          playRingtone().catch(() => {});
-          Alert.alert(
-            'Incoming Call',
-            `${call.callerName || 'Someone'} is calling you`,
-            [
-              {
-                text: 'Decline',
-                style: 'destructive',
-                onPress: () => {
-                  stopRingtone().catch(() => {});
-                  declineCall(call.callId).catch(() => {});
-                },
-              },
-              {
-                text: 'Accept',
-                onPress: () => {
-                  stopRingtone().catch(() => {});
-                  if (navigationRef.current) {
-                    navigationRef.current.navigate('Call', {
-                      callId: call.callId,
-                      callType: call.callType || 'voice',
-                      callerId: call.callerId,
-                      calleeId: call.calleeId,
-                      callerName: call.callerName || 'Unknown',
-                      isCallee: true,
-                    });
-                  }
-                },
-              },
-            ],
-            { cancelable: false }
-          );
+          AsyncStorage.getItem('ringtone').then(savedRingtone => {
+            playRingtone(savedRingtone || 'classic_ring').catch(() => {});
+          }).catch(() => { playRingtone('classic_ring').catch(() => {}); });
+          if (navigationRef.current) {
+            navigationRef.current.navigate('Call', {
+              callId: call.callId,
+              callType: call.callType || 'voice',
+              callerId: call.callerId,
+              calleeId: call.calleeId,
+              callerName: call.callerName || 'Unknown',
+              isCallee: true,
+            });
+          }
         });
       }
     });
@@ -107,7 +108,9 @@ export default function App() {
     const foregroundListener = Notifications.addNotificationReceivedListener(notification => {
       const data = notification.request.content.data;
       if (data?.type === 'incoming_call') {
-        playRingtone().catch(() => {});
+        AsyncStorage.getItem('ringtone').then(savedRingtone => {
+          playRingtone(savedRingtone || 'classic_ring').catch(() => {});
+        }).catch(() => { playRingtone('classic_ring').catch(() => {}); });
       }
     });
 
@@ -121,9 +124,11 @@ export default function App() {
 
   return (
     <LanguageProvider>
-      <GestureHandlerRootView style={styles.root}>
-        <AppNavigator navigationRef={navigationRef} />
-      </GestureHandlerRootView>
+      <ThemeProvider>
+        <GestureHandlerRootView style={styles.root}>
+          <AppNavigator navigationRef={navigationRef} />
+        </GestureHandlerRootView>
+      </ThemeProvider>
     </LanguageProvider>
   );
 }

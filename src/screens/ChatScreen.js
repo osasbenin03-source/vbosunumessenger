@@ -2,14 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState,
+  Alert, Linking, Image, ImageBackground, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
+import * as Sharing from 'expo-sharing';
+import UnicodeText from '../i18n/UnicodeText';
 import {
   doc, updateDoc, getDoc, onSnapshot, serverTimestamp, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
@@ -65,6 +68,12 @@ export default function ChatScreen({ navigation, route }) {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showDisappearingModal, setShowDisappearingModal] = useState(false);
   const [disappearingSetting, setDisappearingSetting] = useState('off');
+
+  // Wallpaper state
+  const [wallpaper, setWallpaper] = useState(null);
+
+  // Font size
+  const [fontSize, setFontSize] = useState(15);
 
   // Attachment picker
   const [showAttachPicker, setShowAttachPicker] = useState(false);
@@ -186,6 +195,16 @@ export default function ChatScreen({ navigation, route }) {
         const d = snap.data();
         if (d.disappearing) setDisappearingSetting(d.disappearing);
       }
+    }).catch(() => {});
+
+    // Load wallpaper for this chat
+    AsyncStorage.getItem(`wallpaper_${chatId}`).then(val => {
+      if (val) setWallpaper(val);
+    }).catch(() => {});
+
+    // Load font size
+    AsyncStorage.getItem('fontSize').then(val => {
+      if (val) setFontSize(parseInt(val, 10));
     }).catch(() => {});
   }, [chatId]);
 
@@ -321,8 +340,11 @@ export default function ChatScreen({ navigation, route }) {
   // ── Media handlers ────────────────────────────────────────────────────────
 
   async function handleImage() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permission needed', 'Allow photo access');
+    const { status } = await ImagePicker.getMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: s2 } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (s2 !== 'granted') return;
+    }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.7 });
     if (result.canceled) return;
     setUploading(true);
@@ -339,8 +361,11 @@ export default function ChatScreen({ navigation, route }) {
   }
 
   async function handleCamera() {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permission needed', 'Allow camera access');
+    const { status } = await ImagePicker.getCameraPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: s2 } = await ImagePicker.requestCameraPermissionsAsync();
+      if (s2 !== 'granted') return;
+    }
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (result.canceled) return;
     setUploading(true);
@@ -357,7 +382,11 @@ export default function ChatScreen({ navigation, route }) {
 
   async function handleDocument() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
       if (result.canceled) return;
       const asset = result.assets ? result.assets[0] : result;
       setPendingDoc({ uri: asset.uri, name: asset.name, size: asset.size, mimeType: asset.mimeType });
@@ -589,6 +618,69 @@ export default function ChatScreen({ navigation, route }) {
     updateDoc(doc(db, 'chats', chatId), { disappearing: value }).catch(() => {});
   }
 
+  // ── Export Chat ───────────────────────────────────────────────────────────
+
+  async function handleExportChat() {
+    setShowMoreMenu(false);
+    try {
+      const lines = messages.map(msg => {
+        const d = msg.createdAt?.seconds ? new Date(msg.createdAt.seconds * 1000) : new Date();
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mo = String(d.getMonth() + 1).padStart(2, '0');
+        const yy = String(d.getFullYear()).slice(-2);
+        const sender = msg.senderId === user?.uid ? (user?.displayName || 'Me') : (chatName || msg.senderId);
+        return `[${hh}:${mm} ${dd}/${mo}/${yy}] ${sender}: ${msg.text || '[media]'}`;
+      });
+      const content = lines.join('\n');
+      const filePath = FileSystem.documentDirectory + 'howfar_chat_export.txt';
+      await FileSystem.writeAsStringAsync(filePath, content, { encoding: FileSystem.EncodingType.UTF8 });
+      await Sharing.shareAsync(filePath);
+    } catch (err) {
+      Alert.alert('Export failed', err.message || 'Could not export chat');
+    }
+  }
+
+  // ── Wallpaper ─────────────────────────────────────────────────────────────
+
+  async function changeWallpaper() {
+    setShowMoreMenu(false);
+    const presets = [
+      { label: 'Forest Green', value: '#001a0d' },
+      { label: 'Deep Navy', value: '#060d14' },
+      { label: 'Charcoal', value: '#0a0a0a' },
+    ];
+    const options = presets.map(c => ({
+      text: c.label,
+      onPress: async () => {
+        setWallpaper(c.value);
+        await AsyncStorage.setItem(`wallpaper_${chatId}`, c.value).catch(() => {});
+      },
+    }));
+    options.push({
+      text: 'Pick from gallery',
+      onPress: async () => {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') return Alert.alert('Permission needed', 'Allow photo access');
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+        if (result.canceled) return;
+        const uri = result.assets[0].uri;
+        setWallpaper(uri);
+        await AsyncStorage.setItem(`wallpaper_${chatId}`, uri).catch(() => {});
+      },
+    });
+    options.push({
+      text: 'Remove wallpaper',
+      onPress: async () => {
+        setWallpaper(null);
+        await AsyncStorage.removeItem(`wallpaper_${chatId}`).catch(() => {});
+      },
+    });
+    options.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert('Change Wallpaper', 'Choose a wallpaper', options);
+  }
+
   // ── Tick display ──────────────────────────────────────────────────────────
 
   function getTicks(msg) {
@@ -605,17 +697,17 @@ export default function ChatScreen({ navigation, route }) {
   // ── Highlight search text ─────────────────────────────────────────────────
 
   function renderHighlightedText(content, style) {
-    if (!searchQuery.trim()) return <Text style={style}>{content}</Text>;
+    if (!searchQuery.trim()) return <UnicodeText style={style}>{content}</UnicodeText>;
     const lower = content.toLowerCase();
     const q = searchQuery.toLowerCase();
     const idx = lower.indexOf(q);
-    if (idx === -1) return <Text style={style}>{content}</Text>;
+    if (idx === -1) return <UnicodeText style={style}>{content}</UnicodeText>;
     return (
-      <Text style={style}>
+      <UnicodeText style={style}>
         {content.slice(0, idx)}
         <Text style={{ backgroundColor: 'rgba(0,168,107,0.3)' }}>{content.slice(idx, idx + q.length)}</Text>
         {content.slice(idx + q.length)}
-      </Text>
+      </UnicodeText>
     );
   }
 
@@ -692,9 +784,9 @@ export default function ChatScreen({ navigation, route }) {
                 <Text style={styles.replyQuoteSender} numberOfLines={1}>
                   {item.replyTo.senderName || 'Unknown'}
                 </Text>
-                <Text style={styles.replyQuoteText} numberOfLines={2}>
+                <UnicodeText style={styles.replyQuoteText} numberOfLines={2}>
                   {item.replyTo.text || ''}
-                </Text>
+                </UnicodeText>
               </View>
             )}
 
@@ -735,11 +827,11 @@ export default function ChatScreen({ navigation, route }) {
             )}
             {item.type === 'location' && item.latitude != null && item.longitude != null && (
               <TouchableOpacity
-                onPress={() => Linking.openURL(`https://maps.google.com/?q=${item.latitude},${item.longitude}`)}
+                onPress={() => Linking.openURL(`geo:${item.latitude},${item.longitude}?q=${item.latitude},${item.longitude}`)}
               >
                 <Image
                   source={{
-                    uri: `https://maps.googleapis.com/maps/api/staticmap?center=${item.latitude},${item.longitude}&zoom=15&size=200x150&markers=${item.latitude},${item.longitude}&key=${GOOGLE_MAPS_API_KEY}`,
+                    uri: `https://staticmap.openstreetmap.de/staticmap.php?center=${item.latitude},${item.longitude}&zoom=15&size=250x150&markers=${item.latitude},${item.longitude},red-pushpin`,
                   }}
                   style={styles.mapImage}
                   resizeMode="cover"
@@ -756,10 +848,10 @@ export default function ChatScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
             {(item.type === 'text' || !item.type) && item.text ? (
-              renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }])
+              renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }, { fontSize }])
             ) : null}
             {item.type === 'location' && !item.latitude && item.text ? (
-              <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.text}</Text>
+              <Text style={[styles.msgText, isMine && { color: '#fff' }, { fontSize }]}>{item.text}</Text>
             ) : null}
 
             {preview ? (
@@ -910,14 +1002,35 @@ export default function ChatScreen({ navigation, route }) {
         </View>
       )}
 
-      <FlatList
-        ref={flatRef}
-        data={displayedMessages}
-        keyExtractor={i => i.id}
-        renderItem={renderMessage}
-        contentContainerStyle={{ padding: 12, gap: 4 }}
-        onContentSizeChange={() => flatRef.current?.scrollToEnd({ animated: false })}
-      />
+      {(() => {
+        const isImageWallpaper = wallpaper && (
+          wallpaper.startsWith('file://') ||
+          wallpaper.startsWith('content://') ||
+          wallpaper.startsWith('http')
+        );
+        const flatListEl = (
+          <FlatList
+            ref={flatRef}
+            data={displayedMessages}
+            keyExtractor={i => i.id}
+            renderItem={renderMessage}
+            contentContainerStyle={{ padding: 12, gap: 4 }}
+            onContentSizeChange={() => flatRef.current?.scrollToEnd({ animated: false })}
+          />
+        );
+        if (isImageWallpaper) {
+          return (
+            <ImageBackground source={{ uri: wallpaper }} style={{ flex: 1 }} resizeMode="cover">
+              {flatListEl}
+            </ImageBackground>
+          );
+        }
+        return (
+          <View style={{ flex: 1, backgroundColor: wallpaper || '#060d14' }}>
+            {flatListEl}
+          </View>
+        );
+      })()}
 
       {isRecording && (
         <View style={styles.recBar}>
@@ -1117,6 +1230,20 @@ export default function ChatScreen({ navigation, route }) {
             >
               <Ionicons name="images-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Media &amp; Files</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={changeWallpaper}
+            >
+              <Ionicons name="color-palette-outline" size={20} color="#E8F4F8" />
+              <Text style={styles.contextItemText}>Change wallpaper</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={handleExportChat}
+            >
+              <Ionicons name="share-outline" size={20} color="#E8F4F8" />
+              <Text style={styles.contextItemText}>Export chat</Text>
             </TouchableOpacity>
             {contactUid && (
               <TouchableOpacity

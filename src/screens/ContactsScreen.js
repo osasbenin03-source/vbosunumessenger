@@ -4,7 +4,6 @@ import {
   StyleSheet, StatusBar, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { searchContacts } from '../services/contactsService';
 import { getOrCreateChat } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
@@ -58,20 +57,20 @@ export default function ContactsScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#008751" />
-      <LinearGradient colors={['#008751', '#e8f5e9', '#008751']} style={styles.header}>
+      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
+      <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#003d20" />
+          <Ionicons name="arrow-back" size={24} color="#E8F4F8" />
         </TouchableOpacity>
         <Text style={styles.title}>{t('newChat')}</Text>
-      </LinearGradient>
+      </View>
 
       <View style={styles.searchBox}>
-        <Ionicons name="search" size={18} color="#888" style={{ marginRight: 8 }} />
+        <Ionicons name="search" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
         <TextInput
           style={styles.searchInput}
           placeholder="Search by name or number..."
-          placeholderTextColor="#aaa"
+          placeholderTextColor="#4a7fa5"
           value={query}
           onChangeText={handleChange}
           keyboardType={keyboardType}
@@ -79,14 +78,14 @@ export default function ContactsScreen({ navigation }) {
         />
         {query.length > 0 && (
           <TouchableOpacity onPress={() => { setQuery(''); setResults([]); }}>
-            <Ionicons name="close-circle" size={18} color="#aaa" />
+            <Ionicons name="close-circle" size={18} color="#4a7fa5" />
           </TouchableOpacity>
         )}
       </View>
 
       {loading && (
         <View style={styles.loadingRow}>
-          <ActivityIndicator color="#008751" />
+          <ActivityIndicator color="#00A86B" />
           <Text style={styles.loadingText}>Searching...</Text>
         </View>
       )}
@@ -100,7 +99,7 @@ export default function ContactsScreen({ navigation }) {
 
       {query.length < 2 && (
         <View style={styles.hint}>
-          <Ionicons name="people-outline" size={48} color="#ccc" />
+          <Ionicons name="people-outline" size={48} color="#4a7fa5" />
           <Text style={styles.hintText}>Search any registered user by name or number</Text>
         </View>
       )}
@@ -119,7 +118,7 @@ export default function ContactsScreen({ navigation }) {
             </View>
             <View style={styles.actions}>
               <TouchableOpacity style={styles.chatBtn} onPress={() => handlePress(item)}>
-                <Ionicons name="chatbubble-outline" size={20} color="#008751" />
+                <Ionicons name="chatbubble-outline" size={20} color="#00A86B" />
               </TouchableOpacity>
               <TouchableOpacity style={styles.callBtn} onPress={() => navigation.navigate('Call', {
                 callId: `${user?.uid}_${item.uid}_${Date.now()}`,
@@ -129,7 +128,7 @@ export default function ContactsScreen({ navigation }) {
                 callerName: user?.displayName || 'User',
                 isCallee: false,
               })}>
-                <Ionicons name="call-outline" size={20} color="#008751" />
+                <Ionicons name="call-outline" size={20} color="#00A86B" />
               </TouchableOpacity>
             </View>
           </TouchableOpacity>
@@ -141,25 +140,25 @@ export default function ContactsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0D0D1A' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 14, gap: 12 },
+  root: { flex: 1, backgroundColor: '#060d14' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 14, gap: 12, backgroundColor: '#0d1b2a' },
   backBtn: { padding: 4 },
-  title: { color: '#003d20', fontSize: 18, fontWeight: 'bold' },
-  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
-  searchInput: { flex: 1, fontSize: 15, color: '#E8E8F0' },
+  title: { color: '#E8F4F8', fontSize: 18, fontWeight: 'bold' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0d1b2a', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  searchInput: { flex: 1, fontSize: 15, color: '#E8F4F8' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 16, gap: 8 },
-  loadingText: { color: '#8888A0', fontSize: 14 },
+  loadingText: { color: '#4a7fa5', fontSize: 14 },
   empty: { alignItems: 'center', padding: 32 },
-  emptyText: { fontSize: 16, fontWeight: '600', color: '#E8E8F0' },
-  emptyHint: { fontSize: 13, color: '#8888A0', marginTop: 4 },
+  emptyText: { fontSize: 16, fontWeight: '600', color: '#E8F4F8' },
+  emptyHint: { fontSize: 13, color: '#4a7fa5', marginTop: 4 },
   hint: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
-  hintText: { fontSize: 14, color: '#8888A0', textAlign: 'center', paddingHorizontal: 32 },
-  resultItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#1A1A2E', elevation: 4, shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8 },
+  hintText: { fontSize: 14, color: '#4a7fa5', textAlign: 'center', paddingHorizontal: 32 },
+  resultItem: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, backgroundColor: '#0f2033' },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: '600', color: '#E8E8F0' },
-  phone: { fontSize: 12, color: '#8888A0', marginTop: 2 },
+  name: { fontSize: 15, fontWeight: '600', color: '#E8F4F8' },
+  phone: { fontSize: 12, color: '#4a7fa5', marginTop: 2 },
   actions: { flexDirection: 'row', gap: 8 },
   chatBtn: { padding: 8, borderRadius: 20, backgroundColor: 'rgba(0,168,107,0.1)' },
   callBtn: { padding: 8, borderRadius: 20, backgroundColor: 'rgba(0,168,107,0.1)' },

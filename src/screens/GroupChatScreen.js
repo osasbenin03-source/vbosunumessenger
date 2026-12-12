@@ -4,8 +4,8 @@ import {
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
   Alert, Linking, Image, Modal, ScrollView, TextInput, Clipboard, Dimensions, Share,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -17,6 +17,7 @@ import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
 import TransliteratingInput from '../i18n/TransliteratingInput';
+import UnicodeText from '../i18n/UnicodeText';
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -76,6 +77,9 @@ export default function GroupChatScreen({ navigation, route }) {
   // Attachment picker
   const [showAttachPicker, setShowAttachPicker] = useState(false);
 
+  // Font size
+  const [fontSize, setFontSize] = useState(15);
+
   // Document preview state
   const [pendingDoc, setPendingDoc] = useState(null);
   const [showDocPreview, setShowDocPreview] = useState(false);
@@ -106,9 +110,13 @@ export default function GroupChatScreen({ navigation, route }) {
       setParticipants(p);
       if (d.disappearing) setDisappearingSetting(d.disappearing);
       if (d.description) setGroupDesc(d.description);
-      // admins live on the chats doc
       setAdmins(d.admins || []);
       getParticipantNames(p).then(names => setMemberNames(names));
+    }).catch(() => {});
+
+    // Load font size
+    AsyncStorage.getItem('fontSize').then(val => {
+      if (val) setFontSize(parseInt(val, 10));
     }).catch(() => {});
   }, [chatId]);
 
@@ -193,9 +201,12 @@ export default function GroupChatScreen({ navigation, route }) {
   }
 
   async function handleImage() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permission needed', 'Allow photo access');
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.All, quality: 0.7 });
+    const { status } = await ImagePicker.getMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: s2 } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (s2 !== 'granted') return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.7 });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -211,9 +222,12 @@ export default function GroupChatScreen({ navigation, route }) {
   }
 
   async function handleCamera() {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permission needed', 'Allow camera access');
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
+    const { status } = await ImagePicker.getCameraPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: s2 } = await ImagePicker.requestCameraPermissionsAsync();
+      if (s2 !== 'granted') return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (result.canceled) return;
     setUploading(true);
     try {
@@ -229,7 +243,11 @@ export default function GroupChatScreen({ navigation, route }) {
 
   async function handleDocument() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
       if (result.canceled) return;
       const asset = result.assets ? result.assets[0] : result;
       setPendingDoc({ uri: asset.uri, name: asset.name, size: asset.size, mimeType: asset.mimeType });
@@ -545,17 +563,17 @@ export default function GroupChatScreen({ navigation, route }) {
   // ── Highlight text for search ─────────────────────────────────────────────
 
   function renderHighlightedText(content, style) {
-    if (!searchQuery.trim()) return <Text style={style}>{content}</Text>;
+    if (!searchQuery.trim()) return <UnicodeText style={style}>{content}</UnicodeText>;
     const lower = content.toLowerCase();
     const q = searchQuery.toLowerCase();
     const idx = lower.indexOf(q);
-    if (idx === -1) return <Text style={style}>{content}</Text>;
+    if (idx === -1) return <UnicodeText style={style}>{content}</UnicodeText>;
     return (
-      <Text style={style}>
+      <UnicodeText style={style}>
         {content.slice(0, idx)}
         <Text style={{ backgroundColor: 'rgba(0,168,107,0.3)' }}>{content.slice(idx, idx + q.length)}</Text>
         {content.slice(idx + q.length)}
-      </Text>
+      </UnicodeText>
     );
   }
 
@@ -606,7 +624,7 @@ export default function GroupChatScreen({ navigation, route }) {
         <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
           {!isMine && <Text style={styles.senderName}>{senderDisplayName}</Text>}
           <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther, { opacity: 0.6 }]}>
-            <Text style={{ fontStyle: 'italic', color: '#8888A0', fontSize: 14 }}>This message was deleted</Text>
+            <Text style={{ fontStyle: 'italic', color: '#4a7fa5', fontSize: 14 }}>This message was deleted</Text>
           </View>
         </View>
       );
@@ -638,9 +656,9 @@ export default function GroupChatScreen({ navigation, route }) {
                 <Text style={styles.replyQuoteSender} numberOfLines={1}>
                   {item.replyTo.senderName || 'Unknown'}
                 </Text>
-                <Text style={styles.replyQuoteText} numberOfLines={2}>
+                <UnicodeText style={styles.replyQuoteText} numberOfLines={2}>
                   {item.replyTo.text || ''}
-                </Text>
+                </UnicodeText>
               </View>
             )}
 
@@ -662,7 +680,7 @@ export default function GroupChatScreen({ navigation, route }) {
                     <Text style={[styles.docSize, isMine && { color: 'rgba(255,255,255,0.7)' }]}>{formatFileSize(item.fileSize)}</Text>
                   ) : null}
                 </View>
-                <Ionicons name="download-outline" size={20} color={isMine ? '#fff' : '#8888A0'} />
+                <Ionicons name="download-outline" size={20} color={isMine ? '#fff' : '#4a7fa5'} />
               </TouchableOpacity>
             )}
             {item.type === 'audio' && (
@@ -675,6 +693,13 @@ export default function GroupChatScreen({ navigation, route }) {
             )}
             {item.type === 'location' && (
               <TouchableOpacity onPress={() => Linking.openURL(`geo:${item.latitude},${item.longitude}?q=${item.latitude},${item.longitude}`)}>
+                <Image
+                  source={{
+                    uri: `https://staticmap.openstreetmap.de/staticmap.php?center=${item.latitude},${item.longitude}&zoom=15&size=250x150&markers=${item.latitude},${item.longitude},red-pushpin`,
+                  }}
+                  style={styles.mapImage}
+                  resizeMode="cover"
+                />
                 <View style={styles.locationRow}>
                   <Ionicons name="location" size={20} color={isMine ? '#fff' : '#008751'} />
                   <Text style={[styles.locationText, isMine && { color: '#fff' }]}>{item.address || `${item.latitude?.toFixed(4)}, ${item.longitude?.toFixed(4)}`}</Text>
@@ -711,7 +736,7 @@ export default function GroupChatScreen({ navigation, route }) {
               </View>
             )}
             {(item.type === 'text' || (!item.type)) && item.text ? (
-              renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }])
+              renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }, { fontSize }])
             ) : null}
 
             {/* Link preview card */}
@@ -756,12 +781,12 @@ export default function GroupChatScreen({ navigation, route }) {
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <StatusBar barStyle="light-content" backgroundColor="#0D0D1A" />
+      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
 
       {/* Header */}
-      <LinearGradient colors={['#1A1A2E', '#0D0D1A']} style={styles.header}>
+      <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Ionicons name="arrow-back" size={24} color="#E8E8F0" />
+          <Ionicons name="arrow-back" size={24} color="#E8F4F8" />
         </TouchableOpacity>
         <View style={[styles.headerAvatar, { backgroundColor: '#00A86B' }]}>
           <Ionicons name="people" size={18} color="#fff" />
@@ -773,40 +798,40 @@ export default function GroupChatScreen({ navigation, route }) {
           style={{ marginLeft: 'auto', padding: 6 }}
           onPress={() => { setSearchVisible(v => !v); setSearchQuery(''); }}
         >
-          <Ionicons name="search-outline" size={22} color="#E8E8F0" />
+          <Ionicons name="search-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
 
         <TouchableOpacity
           style={{ marginLeft: 8, padding: 6 }}
           onPress={() => Alert.alert('Group Calls', 'Group calls coming soon')}
         >
-          <Ionicons name="call-outline" size={22} color="#E8E8F0" />
+          <Ionicons name="call-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
         <TouchableOpacity
           style={{ marginLeft: 8, padding: 6 }}
           onPress={() => setShowInfo(true)}
         >
-          <Ionicons name="information-circle-outline" size={24} color="#E8E8F0" />
+          <Ionicons name="information-circle-outline" size={24} color="#E8F4F8" />
         </TouchableOpacity>
         <TouchableOpacity style={{ marginLeft: 8, padding: 6 }} onPress={() => setShowMoreMenu(true)}>
-          <Ionicons name="ellipsis-vertical" size={22} color="#E8E8F0" />
+          <Ionicons name="ellipsis-vertical" size={22} color="#E8F4F8" />
         </TouchableOpacity>
-      </LinearGradient>
+      </View>
 
       {/* Search bar */}
       {searchVisible && (
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color="#8888A0" style={{ marginRight: 8 }} />
+          <Ionicons name="search-outline" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search messages..."
-            placeholderTextColor="#8888A0"
+            placeholderTextColor="#4a7fa5"
             value={searchQuery}
             onChangeText={setSearchQuery}
             autoFocus
           />
           <TouchableOpacity onPress={() => { setSearchVisible(false); setSearchQuery(''); }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
@@ -842,7 +867,7 @@ export default function GroupChatScreen({ navigation, route }) {
             </Text>
           </View>
           <TouchableOpacity onPress={() => setReplyTo(null)} style={{ padding: 4 }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
@@ -856,17 +881,17 @@ export default function GroupChatScreen({ navigation, route }) {
             <Text style={styles.replyBarText} numberOfLines={1}>{editingMsg.text || ''}</Text>
           </View>
           <TouchableOpacity onPress={() => { setEditingMsg(null); setText(''); }} style={{ padding: 4 }}>
-            <Ionicons name="close" size={20} color="#8888A0" />
+            <Ionicons name="close" size={20} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
       )}
 
       <View style={styles.inputRow}>
         <TouchableOpacity style={styles.iconBtn} onPress={() => setShowAttachPicker(true)}>
-          <Ionicons name="attach" size={24} color="#8888A0" />
+          <Ionicons name="attach" size={24} color="#4a7fa5" />
         </TouchableOpacity>
         <TouchableOpacity style={styles.iconBtn} onPress={handleCamera}>
-          <Ionicons name="camera-outline" size={24} color="#8888A0" />
+          <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
         </TouchableOpacity>
         <TouchableOpacity style={styles.gifBtn} onPress={() => setShowGifModal(true)}>
           <Text style={styles.gifBtnText}>GIF</Text>
@@ -874,7 +899,7 @@ export default function GroupChatScreen({ navigation, route }) {
         <TransliteratingInput
           style={styles.textInput}
           placeholder="Message..."
-          placeholderTextColor="#8888A0"
+          placeholderTextColor="#4a7fa5"
           value={text}
           onChangeText={setText}
           multiline
@@ -901,7 +926,7 @@ export default function GroupChatScreen({ navigation, route }) {
             <View style={styles.infoHeader}>
               <Text style={styles.infoTitle}>{chatName || 'Group'}</Text>
               <TouchableOpacity onPress={() => setShowInfo(false)}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
 
@@ -914,7 +939,7 @@ export default function GroupChatScreen({ navigation, route }) {
                     value={groupDesc}
                     onChangeText={setGroupDesc}
                     placeholder="Group description..."
-                    placeholderTextColor="#8888A0"
+                    placeholderTextColor="#4a7fa5"
                     multiline
                     autoFocus
                     onBlur={saveDescription}
@@ -930,7 +955,7 @@ export default function GroupChatScreen({ navigation, route }) {
                   </Text>
                   {admins.includes(user?.uid) && (
                     <TouchableOpacity onPress={() => setEditingDesc(true)} style={{ padding: 2 }}>
-                      <Ionicons name="pencil-outline" size={16} color="#8888A0" />
+                      <Ionicons name="pencil-outline" size={16} color="#4a7fa5" />
                     </TouchableOpacity>
                   )}
                 </View>
@@ -1010,16 +1035,16 @@ export default function GroupChatScreen({ navigation, route }) {
             </View>
             <View style={styles.contextDivider} />
             <TouchableOpacity style={styles.contextItem} onPress={handleReply}>
-              <Ionicons name="return-down-back-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="return-down-back-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Reply</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.contextItem} onPress={handleForward}>
-              <Ionicons name="share-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="share-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Forward</Text>
             </TouchableOpacity>
             {contextMsg?.senderId === user?.uid && (contextMsg?.type === 'text' || !contextMsg?.type) && (
               <TouchableOpacity style={styles.contextItem} onPress={handleEdit}>
-                <Ionicons name="pencil-outline" size={20} color="#E8E8F0" />
+                <Ionicons name="pencil-outline" size={20} color="#E8F4F8" />
                 <Text style={styles.contextItemText}>Edit</Text>
               </TouchableOpacity>
             )}
@@ -1030,7 +1055,7 @@ export default function GroupChatScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.contextItem} onPress={handleCopy}>
-              <Ionicons name="copy-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="copy-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Copy</Text>
             </TouchableOpacity>
           </View>
@@ -1049,7 +1074,7 @@ export default function GroupChatScreen({ navigation, route }) {
             <View style={styles.forwardHeader}>
               <Text style={styles.forwardTitle}>Forward to…</Text>
               <TouchableOpacity onPress={() => setShowForwardPicker(false)}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
             <ScrollView>
@@ -1096,14 +1121,14 @@ export default function GroupChatScreen({ navigation, route }) {
               style={styles.contextItem}
               onPress={() => { setShowMoreMenu(false); setShowDisappearingModal(true); }}
             >
-              <Ionicons name="timer-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="timer-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Disappearing messages</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.contextItem}
               onPress={() => { setShowMoreMenu(false); setShowGallery(true); }}
             >
-              <Ionicons name="images-outline" size={20} color="#E8E8F0" />
+              <Ionicons name="images-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Media &amp; Files</Text>
             </TouchableOpacity>
           </View>
@@ -1209,10 +1234,10 @@ export default function GroupChatScreen({ navigation, route }) {
             </View>
             <View style={styles.docPreviewBtns}>
               <TouchableOpacity
-                style={[styles.docPreviewBtn, { backgroundColor: '#16213E' }]}
+                style={[styles.docPreviewBtn, { backgroundColor: '#0f2033' }]}
                 onPress={() => { setShowDocPreview(false); setPendingDoc(null); }}
               >
-                <Text style={{ color: '#E8E8F0', fontWeight: '600' }}>Cancel</Text>
+                <Text style={{ color: '#E8F4F8', fontWeight: '600' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.docPreviewBtn, { backgroundColor: '#00A86B' }]}
@@ -1237,14 +1262,14 @@ export default function GroupChatScreen({ navigation, route }) {
             <View style={styles.gifModalHeader}>
               <Text style={styles.gifModalTitle}>GIFs</Text>
               <TouchableOpacity onPress={() => { setShowGifModal(false); setGifQuery(''); setGifResults([]); }}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
             <View style={styles.gifSearchRow}>
               <TextInput
                 style={styles.gifSearchInput}
                 placeholder="Search GIFs..."
-                placeholderTextColor="#8888A0"
+                placeholderTextColor="#4a7fa5"
                 value={gifQuery}
                 onChangeText={setGifQuery}
                 onSubmitEditing={() => searchGifs(gifQuery)}
@@ -1255,7 +1280,7 @@ export default function GroupChatScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
             {gifLoading ? (
-              <Text style={{ color: '#8888A0', textAlign: 'center', marginTop: 20 }}>Searching…</Text>
+              <Text style={{ color: '#4a7fa5', textAlign: 'center', marginTop: 20 }}>Searching…</Text>
             ) : (
               <FlatList
                 data={gifResults}
@@ -1288,7 +1313,7 @@ export default function GroupChatScreen({ navigation, route }) {
           <View style={styles.galleryHeader}>
             <Text style={styles.galleryTitle}>Media &amp; Files</Text>
             <TouchableOpacity onPress={() => setShowGallery(false)}>
-              <Ionicons name="close" size={24} color="#E8E8F0" />
+              <Ionicons name="close" size={24} color="#E8F4F8" />
             </TouchableOpacity>
           </View>
           <FlatList
@@ -1349,13 +1374,13 @@ export default function GroupChatScreen({ navigation, route }) {
             <View style={styles.pollModalHeader}>
               <Text style={styles.pollModalTitle}>Create Poll</Text>
               <TouchableOpacity onPress={() => { setShowPollModal(false); setPollQuestion(''); setPollOptions(['', '']); }}>
-                <Ionicons name="close" size={24} color="#8888A0" />
+                <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
             </View>
             <TextInput
               style={styles.pollQuestionInput}
               placeholder="Ask a question..."
-              placeholderTextColor="#8888A0"
+              placeholderTextColor="#4a7fa5"
               value={pollQuestion}
               onChangeText={setPollQuestion}
               multiline
@@ -1365,7 +1390,7 @@ export default function GroupChatScreen({ navigation, route }) {
                 key={idx}
                 style={styles.pollOptionInput}
                 placeholder={`Option ${idx + 1}`}
-                placeholderTextColor="#8888A0"
+                placeholderTextColor="#4a7fa5"
                 value={opt}
                 onChangeText={val => {
                   const updated = [...pollOptions];
@@ -1385,10 +1410,10 @@ export default function GroupChatScreen({ navigation, route }) {
             )}
             <View style={styles.pollModalBtns}>
               <TouchableOpacity
-                style={[styles.pollModalBtn, { backgroundColor: '#16213E' }]}
+                style={[styles.pollModalBtn, { backgroundColor: '#0f2033' }]}
                 onPress={() => { setShowPollModal(false); setPollQuestion(''); setPollOptions(['', '']); }}
               >
-                <Text style={{ color: '#E8E8F0', fontWeight: '600' }}>Cancel</Text>
+                <Text style={{ color: '#E8F4F8', fontWeight: '600' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.pollModalBtn, { backgroundColor: '#00A86B' }]}
@@ -1405,30 +1430,30 @@ export default function GroupChatScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0D0D1A' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 12, paddingHorizontal: 12, gap: 8 },
+  root: { flex: 1, backgroundColor: '#060d14' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 12, paddingHorizontal: 12, gap: 8, backgroundColor: '#0d1b2a' },
   headerAvatar: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  headerName: { color: '#E8E8F0', fontSize: 16, fontWeight: '600', flex: 1 },
+  headerName: { color: '#E8F4F8', fontSize: 16, fontWeight: '600', flex: 1 },
   senderName: { fontSize: 11, color: '#00A86B', marginBottom: 2, marginLeft: 4 },
 
   searchBar: {
     flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#16213E', paddingHorizontal: 12, paddingVertical: 8,
+    backgroundColor: '#0d1b2a', paddingHorizontal: 12, paddingVertical: 8,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)',
   },
-  searchInput: { flex: 1, color: '#E8E8F0', fontSize: 15 },
+  searchInput: { flex: 1, color: '#E8F4F8', fontSize: 15 },
 
   msgRow: { marginBottom: 2 },
   msgRowRight: { alignItems: 'flex-end' },
   msgRowLeft: { alignItems: 'flex-start' },
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, paddingBottom: 6 },
   bubbleMine: { backgroundColor: '#00A86B', borderBottomRightRadius: 2 },
-  bubbleOther: { backgroundColor: '#1A1A2E', borderBottomLeftRadius: 2, elevation: 4, borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)', shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
-  msgText: { fontSize: 15, color: '#E8E8F0', lineHeight: 20 },
+  bubbleOther: { backgroundColor: '#0f2033', borderBottomLeftRadius: 2, elevation: 4, borderWidth: 1, borderColor: 'rgba(0,168,107,0.15)', shadowColor: '#00A86B', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  msgText: { fontSize: 15, color: '#a8c8e8', lineHeight: 20 },
   msgMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 3 },
-  msgTime: { fontSize: 10, color: '#8888A0', marginTop: 3 },
-  editedLabel: { fontSize: 10, color: '#8888A0', fontStyle: 'italic' },
-  forwardedLabel: { fontSize: 11, color: '#8888A0', fontStyle: 'italic', marginBottom: 4 },
+  msgTime: { fontSize: 10, color: '#4a7fa5', marginTop: 3 },
+  editedLabel: { fontSize: 10, color: '#4a7fa5', fontStyle: 'italic' },
+  forwardedLabel: { fontSize: 11, color: '#4a7fa5', fontStyle: 'italic', marginBottom: 4 },
 
   replyQuote: {
     borderLeftWidth: 3, borderLeftColor: '#00A86B',
@@ -1436,65 +1461,66 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,168,107,0.08)', borderRadius: 4, padding: 6,
   },
   replyQuoteSender: { fontSize: 11, color: '#00A86B', fontWeight: '600', marginBottom: 2 },
-  replyQuoteText: { fontSize: 12, color: '#8888A0', fontStyle: 'italic' },
+  replyQuoteText: { fontSize: 12, color: '#4a7fa5', fontStyle: 'italic' },
 
   reactionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2, marginLeft: 4 },
   reactionChip: {
-    backgroundColor: '#16213E', borderRadius: 12,
+    backgroundColor: '#0d1b2a', borderRadius: 12,
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
   },
-  reactionText: { fontSize: 13, color: '#E8E8F0' },
+  reactionText: { fontSize: 13, color: '#E8F4F8' },
 
   msgImage: { width: 200, height: 150, borderRadius: 8, marginBottom: 4 },
+  mapImage: { width: 250, height: 150, borderRadius: 8, marginBottom: 4 },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  audioDur: { fontSize: 14, color: '#8888A0' },
+  audioDur: { fontSize: 14, color: '#4a7fa5' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  locationText: { fontSize: 13, color: '#8888A0', flex: 1 },
-  locationHint: { fontSize: 11, color: '#8888A0', marginTop: 2 },
+  locationText: { fontSize: 13, color: '#4a7fa5', flex: 1 },
+  locationHint: { fontSize: 11, color: '#4a7fa5', marginTop: 2 },
 
   linkPreviewCard: {
-    marginTop: 8, borderRadius: 8, backgroundColor: '#16213E',
+    marginTop: 8, borderRadius: 8, backgroundColor: '#0d1b2a',
     overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
   linkPreviewImage: { width: '100%', height: 100 },
-  linkPreviewTitle: { fontSize: 13, fontWeight: 'bold', color: '#E8E8F0', padding: 8, paddingBottom: 2 },
-  linkPreviewDesc: { fontSize: 11, color: '#8888A0', paddingHorizontal: 8, paddingBottom: 4 },
+  linkPreviewTitle: { fontSize: 13, fontWeight: 'bold', color: '#E8F4F8', padding: 8, paddingBottom: 2 },
+  linkPreviewDesc: { fontSize: 11, color: '#4a7fa5', paddingHorizontal: 8, paddingBottom: 4 },
   linkPreviewDomain: { fontSize: 11, color: '#00A86B', paddingHorizontal: 8, paddingBottom: 8 },
   linkUrl: { fontSize: 13, color: '#00A86B', marginTop: 4, textDecorationLine: 'underline' },
 
-  recBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A2E', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)' },
+  recBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0f2033', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)' },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ff4444' },
-  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8E8F0' },
+  recText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#E8F4F8' },
   recStop: { padding: 4 },
 
   replyBar: {
     flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#1A1A2E', paddingHorizontal: 14, paddingVertical: 8,
+    backgroundColor: '#0f2033', paddingHorizontal: 14, paddingVertical: 8,
     borderLeftWidth: 3, borderLeftColor: '#00A86B',
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
   replyBarSender: { fontSize: 12, fontWeight: '600', color: '#00A86B', marginBottom: 1 },
-  replyBarText: { fontSize: 12, color: '#8888A0' },
+  replyBarText: { fontSize: 12, color: '#4a7fa5' },
 
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#0D0D1A', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)', gap: 6 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#0d1b2a', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)', gap: 6 },
   iconBtn: { padding: 8 },
-  textInput: { flex: 1, backgroundColor: '#16213E', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#E8E8F0' },
+  textInput: { flex: 1, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 100, color: '#E8F4F8' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
 
   infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  infoBox: { backgroundColor: '#1A1A2E', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  infoBox: { backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
   infoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  infoTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
-  infoSubtitle: { fontSize: 13, color: '#8888A0', marginBottom: 16 },
+  infoTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
+  infoSubtitle: { fontSize: 13, color: '#4a7fa5', marginBottom: 16 },
   memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
   memberAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   memberAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  memberName: { fontSize: 15, color: '#E8E8F0' },
+  memberName: { fontSize: 15, color: '#E8F4F8' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' },
   contextMenuBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 16, width: 300, elevation: 8,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
@@ -1502,44 +1528,42 @@ const styles = StyleSheet.create({
   reactionPickerBtn: { padding: 4 },
   contextDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)', marginVertical: 8 },
   contextItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 4 },
-  contextItemText: { fontSize: 15, color: '#E8E8F0' },
+  contextItemText: { fontSize: 15, color: '#E8F4F8' },
 
   moreMenuBox: {
     position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 56 : 100,
-    right: 12, backgroundColor: '#1A1A2E', borderRadius: 12,
+    right: 12, backgroundColor: '#0d1b2a', borderRadius: 12,
     padding: 8, elevation: 8, minWidth: 220,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
   disappearTitle: {
-    fontSize: 16, fontWeight: 'bold', color: '#E8E8F0',
+    fontSize: 16, fontWeight: 'bold', color: '#E8F4F8',
     marginBottom: 8, paddingBottom: 8,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
 
   forwardBox: {
-    backgroundColor: '#1A1A2E', borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20,
     padding: 20, maxHeight: '70%', width: '100%',
     position: 'absolute', bottom: 0,
   },
   forwardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  forwardTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  forwardTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   forwardItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
   forwardAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
-  forwardItemName: { fontSize: 15, color: '#E8E8F0', flex: 1 },
+  forwardItemName: { fontSize: 15, color: '#E8F4F8', flex: 1 },
 
-  // GIF button
   gifBtn: {
     paddingHorizontal: 7, paddingVertical: 4,
-    borderRadius: 6, backgroundColor: '#16213E',
+    borderRadius: 6, backgroundColor: '#0d1b2a',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.4)',
     justifyContent: 'center', alignItems: 'center',
     marginVertical: 4,
   },
   gifBtnText: { fontSize: 11, fontWeight: 'bold', color: '#00A86B' },
 
-  // Attachment picker
   attachBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 20, width: 280,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
     flexDirection: 'row', justifyContent: 'space-around',
@@ -1547,97 +1571,88 @@ const styles = StyleSheet.create({
   attachOption: { alignItems: 'center', gap: 6 },
   attachIcon: {
     width: 52, height: 52, borderRadius: 26,
-    backgroundColor: '#16213E', justifyContent: 'center', alignItems: 'center',
+    backgroundColor: '#0f2033', justifyContent: 'center', alignItems: 'center',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
   },
-  attachLabel: { fontSize: 11, color: '#8888A0', textAlign: 'center' },
+  attachLabel: { fontSize: 11, color: '#4a7fa5', textAlign: 'center' },
 
-  // Document row in message
   docRow: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: 8,
     padding: 10, marginBottom: 4, minWidth: 160,
   },
-  docName: { fontSize: 13, color: '#E8E8F0', fontWeight: '600' },
-  docSize: { fontSize: 11, color: '#8888A0', marginTop: 2 },
+  docName: { fontSize: 13, color: '#E8F4F8', fontWeight: '600' },
+  docSize: { fontSize: 11, color: '#4a7fa5', marginTop: 2 },
 
-  // Document preview modal
   docPreviewBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 20, width: 300,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
-  docPreviewTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 16 },
+  docPreviewTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8F4F8', marginBottom: 16 },
   docPreviewRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  docPreviewName: { fontSize: 14, color: '#E8E8F0', fontWeight: '600' },
-  docPreviewSize: { fontSize: 12, color: '#8888A0', marginTop: 4 },
+  docPreviewName: { fontSize: 14, color: '#E8F4F8', fontWeight: '600' },
+  docPreviewSize: { fontSize: 12, color: '#4a7fa5', marginTop: 4 },
   docPreviewBtns: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end' },
   docPreviewBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
 
-  // GIF modal
-  gifModalOverlay: { flex: 1, backgroundColor: '#0D0D1A', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44 },
+  gifModalOverlay: { flex: 1, backgroundColor: '#060d14', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44 },
   gifModalBox: { flex: 1 },
   gifModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
-  gifModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  gifModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   gifSearchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
   gifSearchInput: {
-    flex: 1, backgroundColor: '#16213E', borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, color: '#E8E8F0',
+    flex: 1, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, color: '#E8F4F8',
   },
   gifSearchBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
 
-  // Gallery
-  galleryRoot: { flex: 1, backgroundColor: '#0D0D1A' },
+  galleryRoot: { flex: 1, backgroundColor: '#060d14' },
   galleryHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 16, paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
-    paddingBottom: 12,
+    paddingBottom: 12, backgroundColor: '#0d1b2a',
   },
-  galleryTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8E8F0' },
+  galleryTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
   galleryPlayOverlay: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     justifyContent: 'center', alignItems: 'center',
   },
 
-  // Fullscreen viewer
   fullscreenModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
   fullscreenClose: { position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, right: 16, zIndex: 10, padding: 8 },
   fullscreenImage: { width: '100%', height: '80%' },
 
-  // Description
   descRow: {
     flexDirection: 'row', alignItems: 'flex-start',
     marginBottom: 12, paddingBottom: 12,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
-  descText: { flex: 1, fontSize: 13, color: '#8888A0', lineHeight: 18 },
+  descText: { flex: 1, fontSize: 13, color: '#4a7fa5', lineHeight: 18 },
   descInput: {
-    flex: 1, backgroundColor: '#16213E', borderRadius: 8,
-    paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, color: '#E8E8F0',
+    flex: 1, backgroundColor: '#0f2033', borderRadius: 8,
+    paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, color: '#E8F4F8',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.4)', minHeight: 40,
   },
   descSaveBtn: { paddingHorizontal: 8, paddingVertical: 6 },
 
-  // Invite row
   inviteRow: {
     flexDirection: 'row', gap: 10, marginBottom: 14,
     paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
   inviteBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#16213E', borderRadius: 20,
+    backgroundColor: '#0f2033', borderRadius: 20,
     paddingHorizontal: 14, paddingVertical: 8,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
   },
   inviteBtnText: { fontSize: 13, color: '#00A86B', fontWeight: '600' },
 
-  // Admin buttons in member row
   makeAdminBtn: { fontSize: 12, color: '#00A86B', fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(0,168,107,0.12)', overflow: 'hidden' },
   removeBtn: { fontSize: 12, color: '#ff4444', fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(255,68,68,0.1)', overflow: 'hidden' },
 
-  // Poll message
   pollContainer: { minWidth: 180, maxWidth: 260 },
-  pollQuestion: { fontSize: 15, fontWeight: 'bold', color: '#E8E8F0', marginBottom: 10 },
+  pollQuestion: { fontSize: 15, fontWeight: 'bold', color: '#E8F4F8', marginBottom: 10 },
   pollOption: {
     marginBottom: 8, borderRadius: 8,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)',
@@ -1646,26 +1661,25 @@ const styles = StyleSheet.create({
   pollOptionVoted: { borderColor: '#00A86B', borderWidth: 2 },
   pollOptionBar: { flexDirection: 'row', alignItems: 'center', minHeight: 36, position: 'relative' },
   pollOptionFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,168,107,0.2)', borderRadius: 6 },
-  pollOptionText: { flex: 1, fontSize: 13, color: '#E8E8F0', paddingHorizontal: 10, paddingVertical: 8, zIndex: 1 },
-  pollVoteCount: { fontSize: 12, color: '#8888A0', paddingRight: 10, zIndex: 1, fontWeight: '600' },
-  pollTotalVotes: { fontSize: 11, color: '#8888A0', marginTop: 4, textAlign: 'right' },
+  pollOptionText: { flex: 1, fontSize: 13, color: '#E8F4F8', paddingHorizontal: 10, paddingVertical: 8, zIndex: 1 },
+  pollVoteCount: { fontSize: 12, color: '#4a7fa5', paddingRight: 10, zIndex: 1, fontWeight: '600' },
+  pollTotalVotes: { fontSize: 11, color: '#4a7fa5', marginTop: 4, textAlign: 'right' },
 
-  // Poll creation modal
   pollModalBox: {
-    backgroundColor: '#1A1A2E', borderRadius: 16,
+    backgroundColor: '#0d1b2a', borderRadius: 16,
     padding: 20, width: 320,
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
   },
   pollModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  pollModalTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8E8F0' },
+  pollModalTitle: { fontSize: 17, fontWeight: 'bold', color: '#E8F4F8' },
   pollQuestionInput: {
-    backgroundColor: '#16213E', borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: '#E8E8F0',
+    backgroundColor: '#0f2033', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: '#E8F4F8',
     borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)', marginBottom: 10, minHeight: 46,
   },
   pollOptionInput: {
-    backgroundColor: '#16213E', borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, color: '#E8E8F0',
+    backgroundColor: '#0f2033', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, color: '#E8F4F8',
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', marginBottom: 8,
   },
   pollAddOptionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 },

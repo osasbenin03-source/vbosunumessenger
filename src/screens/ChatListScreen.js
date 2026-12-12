@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  TextInput, StatusBar, Keyboard, Image, AppState,
+  TextInput, StatusBar, Keyboard, Image, AppState, Alert, Modal, ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { listenChatList, markAsDelivered, getParticipantNames } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { formatDistanceToNow } from 'date-fns';
@@ -27,9 +28,74 @@ export default function ChatListScreen({ navigation }) {
   const nameCacheRef = useRef({});
   const deliveredRef = useRef({});
 
-  // Online status map: { [contactUid]: boolean }
+  // Online status map
   const [onlineMap, setOnlineMap] = useState({});
   const onlineUnsubsRef = useRef({});
+
+  // Pin / archive state
+  const [pinnedIds, setPinnedIds] = useState([]);
+  const [archivedIds, setArchivedIds] = useState([]);
+  const [showArchived, setShowArchived] = useState(false);
+
+  // ── Load pinned / archived from AsyncStorage ───────────────────────────
+
+  useEffect(() => {
+    AsyncStorage.getItem('pinnedChats').then(v => {
+      if (v) setPinnedIds(JSON.parse(v));
+    }).catch(() => {});
+    AsyncStorage.getItem('archivedChats').then(v => {
+      if (v) setArchivedIds(JSON.parse(v));
+    }).catch(() => {});
+  }, []);
+
+  // ── Pin/archive helpers ───────────────────────────────────────────────────
+
+  async function togglePin(chatId) {
+    const next = pinnedIds.includes(chatId)
+      ? pinnedIds.filter(id => id !== chatId)
+      : [...pinnedIds, chatId];
+    setPinnedIds(next);
+    await AsyncStorage.setItem('pinnedChats', JSON.stringify(next)).catch(() => {});
+  }
+
+  async function archiveChat(chatId) {
+    // Remove from pinned first
+    const nextPinned = pinnedIds.filter(id => id !== chatId);
+    setPinnedIds(nextPinned);
+    await AsyncStorage.setItem('pinnedChats', JSON.stringify(nextPinned)).catch(() => {});
+
+    const nextArchived = archivedIds.includes(chatId)
+      ? archivedIds
+      : [...archivedIds, chatId];
+    setArchivedIds(nextArchived);
+    await AsyncStorage.setItem('archivedChats', JSON.stringify(nextArchived)).catch(() => {});
+  }
+
+  async function unarchiveChat(chatId) {
+    const next = archivedIds.filter(id => id !== chatId);
+    setArchivedIds(next);
+    await AsyncStorage.setItem('archivedChats', JSON.stringify(next)).catch(() => {});
+  }
+
+  function handleLongPress(item) {
+    const chatId = item.id;
+    const isPinned = pinnedIds.includes(chatId);
+    Alert.alert(
+      getOtherName(item),
+      '',
+      [
+        {
+          text: isPinned ? 'Unpin' : 'Pin',
+          onPress: () => togglePin(chatId),
+        },
+        {
+          text: 'Archive',
+          onPress: () => archiveChat(chatId),
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]
+    );
+  }
 
   // ── AppState → presence ───────────────────────────────────────────────────
 
@@ -45,7 +111,6 @@ export default function ChatListScreen({ navigation }) {
       } catch (_) {}
     }
 
-    // Set online on mount
     setOnline(true);
 
     const sub = AppState.addEventListener('change', state => {
@@ -90,9 +155,8 @@ export default function ChatListScreen({ navigation }) {
       .map(c => (c.participants || []).find(id => id !== user.uid))
       .filter(Boolean);
 
-    // Subscribe to any new contact uids
     contactUids.forEach(uid => {
-      if (onlineUnsubsRef.current[uid]) return; // already subscribed
+      if (onlineUnsubsRef.current[uid]) return;
       const unsub = fsOnSnapshot(doc(db, 'users', uid), snap => {
         if (snap.exists()) {
           const online = snap.data().online === true;
@@ -102,7 +166,6 @@ export default function ChatListScreen({ navigation }) {
       onlineUnsubsRef.current[uid] = unsub;
     });
 
-    // Unsubscribe from uids no longer in list
     Object.keys(onlineUnsubsRef.current).forEach(uid => {
       if (!contactUids.includes(uid)) {
         onlineUnsubsRef.current[uid]();
@@ -116,7 +179,6 @@ export default function ChatListScreen({ navigation }) {
     });
   }, [chats, user?.uid]);
 
-  // Unsubscribe all online listeners on unmount
   useEffect(() => {
     return () => {
       Object.values(onlineUnsubsRef.current).forEach(fn => fn());
@@ -175,15 +237,6 @@ export default function ChatListScreen({ navigation }) {
     })();
   }, [chats, user?.uid]);
 
-  const filtered = search.trim()
-    ? chats.filter(c => {
-        const other = getOtherName(c);
-        const msg = c.lastMessage?.text || '';
-        const q = search.toLowerCase();
-        return other.toLowerCase().includes(q) || msg.toLowerCase().includes(q);
-      })
-    : chats;
-
   function getOtherId(chat) {
     return (chat.participants || []).find(id => id !== user?.uid);
   }
@@ -204,6 +257,82 @@ export default function ChatListScreen({ navigation }) {
 
   function getUnreadCount(chat) {
     return chat.unreadCounts?.[user?.uid] || 0;
+  }
+
+  // ── Build sorted list (pinned first, exclude archived) ───────────────────
+
+  const visibleChats = (search.trim()
+    ? chats.filter(c => {
+        const other = getOtherName(c);
+        const msg = c.lastMessage?.text || '';
+        const q = search.toLowerCase();
+        return other.toLowerCase().includes(q) || msg.toLowerCase().includes(q);
+      })
+    : chats
+  ).filter(c => !archivedIds.includes(c.id));
+
+  const sortedChats = [...visibleChats].sort((a, b) => {
+    const aPinned = pinnedIds.includes(a.id) ? 1 : 0;
+    const bPinned = pinnedIds.includes(b.id) ? 1 : 0;
+    return bPinned - aPinned;
+  });
+
+  const archivedChats = chats.filter(c => archivedIds.includes(c.id));
+
+  function navigateToChat(item) {
+    const unread = getUnreadCount(item);
+    const screen = item.isGroup ? 'GroupChat' : 'Chat';
+    navigation.navigate(screen, {
+      chatId: item.id,
+      chatName: getOtherName(item),
+      contactUid: getOtherId(item),
+      hasUnread: unread > 0,
+    });
+  }
+
+  function renderChatItem({ item }) {
+    const name = getOtherName(item);
+    const preview = item.lastMessage?.text || '';
+    const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
+    const unread = getUnreadCount(item);
+    const contactUid = getOtherId(item);
+    const isOnline = !item.isGroup && contactUid && onlineMap[contactUid] === true;
+    const isPinned = pinnedIds.includes(item.id);
+
+    return (
+      <TouchableOpacity
+        style={styles.chatItem}
+        onPress={() => navigateToChat(item)}
+        onLongPress={() => handleLongPress(item)}
+        delayLongPress={350}
+      >
+        <View style={styles.avatarContainer}>
+          <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
+            {item.isGroup
+              ? <Ionicons name="people" size={22} color="#fff" />
+              : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+            }
+          </View>
+          {isOnline && <View style={styles.onlineDot} />}
+        </View>
+        <View style={styles.chatInfo}>
+          <View style={styles.chatTop}>
+            <Text style={[styles.chatName, unread > 0 && styles.chatNameBold]} numberOfLines={1}>
+              {isPinned ? '📌 ' : ''}{name}
+            </Text>
+            <Text style={[styles.chatTime, unread > 0 && styles.chatTimeGreen]}>{time}</Text>
+          </View>
+          <View style={styles.chatBottom}>
+            <Text style={[styles.chatPreview, unread > 0 && styles.chatPreviewBold]} numberOfLines={1}>{preview}</Text>
+            {unread > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
   }
 
   return (
@@ -250,7 +379,7 @@ export default function ChatListScreen({ navigation }) {
       )}
 
       <FlatList
-        data={filtered}
+        data={sortedChats}
         keyExtractor={i => i.id}
         ListHeaderComponent={latestMissedCall ? (
           <View style={styles.missedBanner}>
@@ -261,53 +390,17 @@ export default function ChatListScreen({ navigation }) {
             </Text>
           </View>
         ) : null}
-        renderItem={({ item }) => {
-          const name = getOtherName(item);
-          const preview = item.lastMessage?.text || '';
-          const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
-          const unread = getUnreadCount(item);
-          const contactUid = getOtherId(item);
-          const isOnline = !item.isGroup && contactUid && onlineMap[contactUid] === true;
-          return (
-            <TouchableOpacity
-              style={styles.chatItem}
-              onPress={() => {
-                const screen = item.isGroup ? 'GroupChat' : 'Chat';
-                navigation.navigate(screen, {
-                  chatId: item.id,
-                  chatName: getOtherName(item),
-                  contactUid: getOtherId(item),
-                  hasUnread: unread > 0,
-                });
-              }}
-            >
-              <View style={styles.avatarContainer}>
-                <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
-                  {item.isGroup
-                    ? <Ionicons name="people" size={22} color="#fff" />
-                    : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
-                  }
-                </View>
-                {isOnline && <View style={styles.onlineDot} />}
-              </View>
-              <View style={styles.chatInfo}>
-                <View style={styles.chatTop}>
-                  <Text style={[styles.chatName, unread > 0 && styles.chatNameBold]} numberOfLines={1}>{name}</Text>
-                  <Text style={[styles.chatTime, unread > 0 && styles.chatTimeGreen]}>{time}</Text>
-                </View>
-                <View style={styles.chatBottom}>
-                  <Text style={[styles.chatPreview, unread > 0 && styles.chatPreviewBold]} numberOfLines={1}>{preview}</Text>
-                  {unread > 0 && (
-                    <View style={styles.unreadBadge}>
-                      <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            </TouchableOpacity>
-          );
-        }}
+        renderItem={renderChatItem}
         ItemSeparatorComponent={() => <View style={styles.sep} />}
+        ListFooterComponent={
+          archivedChats.length > 0 ? (
+            <TouchableOpacity style={styles.archivedRow} onPress={() => setShowArchived(true)}>
+              <Ionicons name="archive-outline" size={20} color="#4a7fa5" />
+              <Text style={styles.archivedRowText}>Archived ({archivedChats.length})</Text>
+              <Ionicons name="chevron-forward" size={16} color="#4a7fa5" />
+            </TouchableOpacity>
+          ) : null
+        }
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="chatbubbles-outline" size={64} color="#4a7fa5" />
@@ -320,6 +413,62 @@ export default function ChatListScreen({ navigation }) {
       <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('Contacts')}>
         <Ionicons name="add" size={30} color="#fff" />
       </TouchableOpacity>
+
+      {/* Archived chats modal */}
+      <Modal visible={showArchived} animationType="slide" transparent onRequestClose={() => setShowArchived(false)}>
+        <View style={styles.archiveModalOverlay}>
+          <View style={styles.archiveModalBox}>
+            <View style={styles.archiveModalHeader}>
+              <Text style={styles.archiveModalTitle}>Archived Chats</Text>
+              <TouchableOpacity onPress={() => setShowArchived(false)}>
+                <Ionicons name="close" size={24} color="#4a7fa5" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView>
+              {archivedChats.map(item => {
+                const name = getOtherName(item);
+                const preview = item.lastMessage?.text || '';
+                const unread = getUnreadCount(item);
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.chatItem}
+                    onPress={() => { setShowArchived(false); navigateToChat(item); }}
+                    onLongPress={() => {
+                      Alert.alert(name, '', [
+                        { text: 'Unarchive', onPress: () => unarchiveChat(item.id) },
+                        { text: 'Cancel', style: 'cancel' },
+                      ]);
+                    }}
+                  >
+                    <View style={styles.avatarContainer}>
+                      <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
+                        {item.isGroup
+                          ? <Ionicons name="people" size={22} color="#fff" />
+                          : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+                        }
+                      </View>
+                    </View>
+                    <View style={styles.chatInfo}>
+                      <View style={styles.chatTop}>
+                        <Text style={styles.chatName} numberOfLines={1}>{name}</Text>
+                      </View>
+                      <View style={styles.chatBottom}>
+                        <Text style={styles.chatPreview} numberOfLines={1}>{preview}</Text>
+                        {unread > 0 && (
+                          <View style={styles.unreadBadge}>
+                            <Text style={styles.unreadBadgeText}>{unread}</Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -389,4 +538,14 @@ const styles = StyleSheet.create({
     minWidth: 22, height: 22, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5,
   },
   unreadBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
+  archivedRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: '#0f2033', padding: 16,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
+  },
+  archivedRowText: { flex: 1, fontSize: 15, color: '#4a7fa5', fontWeight: '600' },
+  archiveModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
+  archiveModalBox: { backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '80%' },
+  archiveModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  archiveModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
 });

@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
@@ -56,6 +57,27 @@ export async function registerForPushNotifications(uid) {
       }
     } catch (_) {}
 
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('calls', {
+        name: 'Incoming Calls',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#00A86B',
+        sound: 'default',
+        enableVibrate: true,
+        showBadge: true,
+      });
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'Messages',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 100, 100, 100],
+        lightColor: '#00A86B',
+        sound: 'default',
+        enableVibrate: true,
+        showBadge: true,
+      });
+    }
+
     // Register interactive notification categories (e.g. reply action)
     await registerNotificationCategories();
 
@@ -84,8 +106,11 @@ export async function sendPushNotification(pushToken, title, body, data = {}, ch
       sound: 'default',
       data,
       channelId,
-      priority: channelId === 'calls' ? 'high' : 'default',
+      priority: channelId === 'calls' ? 'high' : 'normal',
       ttl: channelId === 'calls' ? 60 : 300,
+      _contentAvailable: true,
+      _displayInForeground: true,
+      badge: channelId === 'default' ? 1 : undefined,
     };
 
     // Group notifications by chat on iOS (threadId) and Android (tag)
