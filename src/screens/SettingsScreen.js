@@ -336,119 +336,138 @@ export default function SettingsScreen({ navigation }) {
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
+
+      {/* WhatsApp-style settings header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Settings</Text>
+        <View style={styles.headerRight}>
+          <TouchableOpacity style={{ padding: 8 }}>
+            <Ionicons name="search-outline" size={22} color="#E8F4F8" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{ padding: 8 }}
+            onPress={() => { setNewName(displayName); setEditName(true); }}
+          >
+            <Ionicons name="pencil-outline" size={22} color="#E8F4F8" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView>
 
-        {/* ── PROFILE ─────────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>PROFILE</Text>
-          <View style={styles.profileCard}>
-            <TouchableOpacity style={styles.avatarWrapper} onPress={handlePickPhoto} disabled={uploadingPhoto}>
-              {photoURL ? (
-                <Image source={{ uri: photoURL }} style={styles.profileAvatarImg} />
-              ) : (
-                <View style={styles.profileAvatar}>
-                  <Text style={styles.profileAvatarText}>
-                    {(displayName || '?').charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-              )}
-              <View style={styles.cameraOverlay}>
-                <Ionicons name={uploadingPhoto ? 'hourglass-outline' : 'camera'} size={16} color="#fff" />
+        {/* ── PROFILE (WhatsApp style: avatar left, name right) ─────── */}
+        <TouchableOpacity
+          style={styles.profileSection}
+          onPress={() => { setNewName(displayName); setEditName(true); }}
+          activeOpacity={0.85}
+        >
+          <TouchableOpacity style={styles.avatarWrapper} onPress={handlePickPhoto} disabled={uploadingPhoto}>
+            {photoURL ? (
+              <Image source={{ uri: photoURL }} style={styles.profileAvatarImg} />
+            ) : (
+              <View style={styles.profileAvatar}>
+                <Text style={styles.profileAvatarText}>
+                  {(displayName || '?').charAt(0).toUpperCase()}
+                </Text>
               </View>
-            </TouchableOpacity>
-            <View style={styles.profileInfo}>
-              {editName ? (
-                <View style={styles.editRow}>
-                  <TextInput
-                    style={styles.nameInput}
-                    value={newName}
-                    onChangeText={setNewName}
-                    autoFocus
-                    placeholder="Your name"
-                    placeholderTextColor="#4a7fa5"
-                  />
-                  <TouchableOpacity onPress={handleSaveName}>
-                    <Ionicons name="checkmark" size={24} color="#00A86B" />
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setEditName(false)}>
-                    <Ionicons name="close" size={24} color="#4a7fa5" />
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.nameRow}>
-                  <Text style={styles.profileName}>{displayName || 'Set your name'}</Text>
-                  <TouchableOpacity
-                    style={styles.editBtn}
-                    onPress={() => { setNewName(displayName); setEditName(true); }}
-                  >
-                    <Ionicons name="pencil-outline" size={18} color="#00A86B" />
-                    <Text style={styles.editBtnText}>Edit</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              <Text style={styles.profilePhone}>{phoneNumber || ''}</Text>
-
-              {/* About/bio row */}
-              {editAbout ? (
-                <View style={[styles.editRow, { marginTop: 8 }]}>
-                  <TextInput
-                    style={[styles.nameInput, { fontSize: 14 }]}
-                    value={newAbout}
-                    onChangeText={setNewAbout}
-                    autoFocus
-                    placeholder="About"
-                    placeholderTextColor="#4a7fa5"
-                    maxLength={140}
-                  />
-                  <TouchableOpacity onPress={handleSaveAbout}>
-                    <Ionicons name="checkmark" size={22} color="#00A86B" />
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setEditAbout(false)}>
-                    <Ionicons name="close" size={22} color="#4a7fa5" />
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.aboutRow}
-                  onPress={() => { setNewAbout(about); setEditAbout(true); }}
-                >
-                  <Ionicons name="information-circle-outline" size={16} color="#4a7fa5" />
-                  <Text style={styles.aboutText} numberOfLines={2}>
-                    {about || 'Tap to add about'}
-                  </Text>
-                  <Ionicons name="pencil-outline" size={14} color="#4a7fa5" />
+            )}
+            <View style={styles.cameraOverlay}>
+              <Ionicons name={uploadingPhoto ? 'hourglass-outline' : 'camera'} size={16} color="#fff" />
+            </View>
+          </TouchableOpacity>
+          <View style={styles.profileInfo}>
+            {editName ? (
+              <View style={styles.editRow}>
+                <TextInput
+                  style={styles.nameInput}
+                  value={newName}
+                  onChangeText={setNewName}
+                  autoFocus
+                  placeholder="Your name"
+                  placeholderTextColor="#4a7fa5"
+                />
+                <TouchableOpacity onPress={handleSaveName}>
+                  <Ionicons name="checkmark" size={24} color="#00A86B" />
                 </TouchableOpacity>
-              )}
-            </View>
+                <TouchableOpacity onPress={() => setEditName(false)}>
+                  <Ionicons name="close" size={24} color="#4a7fa5" />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Text style={styles.profileName}>{displayName || 'Set your name'}</Text>
+            )}
+            {editAbout ? (
+              <View style={[styles.editRow, { marginTop: 6 }]}>
+                <TextInput
+                  style={[styles.nameInput, { fontSize: 14 }]}
+                  value={newAbout}
+                  onChangeText={setNewAbout}
+                  autoFocus
+                  placeholder="About"
+                  placeholderTextColor="#4a7fa5"
+                  maxLength={140}
+                />
+                <TouchableOpacity onPress={handleSaveAbout}>
+                  <Ionicons name="checkmark" size={22} color="#00A86B" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setEditAbout(false)}>
+                  <Ionicons name="close" size={22} color="#4a7fa5" />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={() => { setNewAbout(about); setEditAbout(true); }}
+                style={{ marginTop: 4 }}
+              >
+                <Text style={styles.profileAbout} numberOfLines={2}>
+                  {about || 'Tap to add about'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
-        </View>
+          <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+        </TouchableOpacity>
 
-        {/* ── ACCOUNT ─────────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>ACCOUNT</Text>
-          <View style={styles.row}>
-            <Ionicons name="call-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowLabel}>Phone number</Text>
-              <Text style={styles.rowSub}>{phoneNumber || 'Not set'}</Text>
+        {/* ── GROUP 1: Account + Privacy ─────────────────────────────── */}
+        <View style={styles.settingsGroup}>
+          <TouchableOpacity style={styles.settingsRow} onPress={openTwoStepModal}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#5c8de8' }]}>
+              <Text style={{ fontSize: 18 }}>🔑</Text>
             </View>
-          </View>
-          <TouchableOpacity style={styles.row} onPress={handleSignOut}>
-            <Ionicons name="log-out-outline" size={22} color="#c62828" />
-            <Text style={[styles.rowText, { color: '#c62828' }]}>Sign Out</Text>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Account</Text>
+              <Text style={styles.settingsRowSub}>Security, change number</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+          </TouchableOpacity>
+          <View style={styles.groupSep} />
+          <TouchableOpacity style={styles.settingsRow}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#5c8de8' }]}>
+              <Text style={{ fontSize: 18 }}>🔒</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Privacy</Text>
+              <Text style={styles.settingsRowSub}>Last seen, blocked contacts</Text>
+            </View>
+            <Switch
+              value={readReceipts}
+              onValueChange={toggleReadReceipts}
+              trackColor={{ false: 'rgba(255,255,255,0.07)', true: '#00A86B' }}
+              thumbColor="#fff"
+            />
           </TouchableOpacity>
         </View>
 
-        {/* ── NOTIFICATIONS ───────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>NOTIFICATIONS</Text>
-          <View style={styles.row}>
-            <Ionicons name="chatbubble-outline" size={22} color="#4a7fa5" />
-            <Text style={styles.rowText}>Message notifications</Text>
+        {/* ── GROUP 2: Notifications + Chats + Language ──────────────── */}
+        <View style={styles.settingsGroup}>
+          <View style={styles.settingsRow}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#e87c5c' }]}>
+              <Text style={{ fontSize: 18 }}>🔔</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Notifications</Text>
+              <Text style={styles.settingsRowSub}>Message, group, call tones</Text>
+            </View>
             <Switch
               value={notifMessages}
               onValueChange={toggleNotifMessages}
@@ -456,9 +475,43 @@ export default function SettingsScreen({ navigation }) {
               thumbColor="#fff"
             />
           </View>
-          <View style={styles.row}>
-            <Ionicons name="call-outline" size={22} color="#4a7fa5" />
-            <Text style={styles.rowText}>Call notifications</Text>
+          <View style={styles.groupSep} />
+          <TouchableOpacity
+            style={styles.settingsRow}
+            onPress={() => toggleTheme(theme.mode === 'dark' ? 'light' : 'dark')}
+          >
+            <View style={[styles.settingsIcon, { backgroundColor: '#5ce8c8' }]}>
+              <Text style={{ fontSize: 18 }}>💬</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Chats</Text>
+              <Text style={styles.settingsRowSub}>Theme, wallpaper, font size</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+          </TouchableOpacity>
+          <View style={styles.groupSep} />
+          <TouchableOpacity style={styles.settingsRow} onPress={() => setShowLangPicker(true)}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#5c8de8' }]}>
+              <Text style={{ fontSize: 18 }}>🌐</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Language</Text>
+              <Text style={styles.settingsRowSub}>{currentLangName}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+          </TouchableOpacity>
+        </View>
+
+        {/* ── GROUP 3: Calls + Ringtone ──────────────────────────────── */}
+        <View style={styles.settingsGroup}>
+          <View style={styles.settingsRow}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#00A86B' }]}>
+              <Text style={{ fontSize: 18 }}>📞</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Calls</Text>
+              <Text style={styles.settingsRowSub}>TURN server, audio settings</Text>
+            </View>
             <Switch
               value={notifCalls}
               onValueChange={toggleNotifCalls}
@@ -466,113 +519,80 @@ export default function SettingsScreen({ navigation }) {
               thumbColor="#fff"
             />
           </View>
-        </View>
-
-        {/* ── RINGTONE & SOUNDS ────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>RINGTONE &amp; SOUNDS</Text>
-          <TouchableOpacity style={styles.row} onPress={() => setShowRingtonePicker(true)}>
-            <Ionicons name="call-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>Incoming call ringtone</Text>
-              <Text style={styles.rowSub}>{RINGTONE_OPTIONS.find(r => r.value === ringtone)?.label || ringtone}</Text>
+          <View style={styles.groupSep} />
+          <TouchableOpacity style={styles.settingsRow} onPress={() => setShowRingtonePicker(true)}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#e8c85c' }]}>
+              <Text style={{ fontSize: 18 }}>🎵</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => setShowNotifTonePicker(true)}>
-            <Ionicons name="notifications-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>Message notification tone</Text>
-              <Text style={styles.rowSub}>{NOTIFICATION_TONE_OPTIONS.find(r => r.value === notificationTone)?.label || notificationTone}</Text>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Ringtone</Text>
+              <Text style={styles.settingsRowSub}>{RINGTONE_OPTIONS.find(r => r.value === ringtone)?.label || ringtone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
           </TouchableOpacity>
         </View>
 
-        {/* ── LANGUAGE ────────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>LANGUAGE</Text>
-          <TouchableOpacity style={styles.row} onPress={() => setShowLangPicker(true)}>
-            <Ionicons name="language-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>App Language</Text>
-              <Text style={styles.rowSub}>{currentLangName}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
-          </TouchableOpacity>
-        </View>
-
-        {/* ── FONT SIZE ───────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>CHAT FONT SIZE</Text>
+        {/* ── GROUP 4: Font Size ─────────────────────────────────────── */}
+        <View style={styles.settingsGroup}>
           {[{ label: 'Small', size: 13 }, { label: 'Medium', size: 15 }, { label: 'Large', size: 17 }].map(opt => (
-            <TouchableOpacity
-              key={opt.size}
-              style={styles.row}
-              onPress={() => selectFontSize(opt.size)}
-            >
-              <Ionicons
-                name={fontSize === opt.size ? 'radio-button-on' : 'radio-button-off'}
-                size={22}
-                color={fontSize === opt.size ? '#00A86B' : '#4a7fa5'}
-              />
-              <View style={styles.rowRight}>
-                <Text style={[styles.rowText, fontSize === opt.size && { color: '#00A86B', fontWeight: '700' }]}>
-                  {opt.label}
-                </Text>
-                <Text style={[styles.rowSub, { fontSize: opt.size - 2 }]}>
-                  Preview text at {opt.size}px
-                </Text>
-              </View>
-              {fontSize === opt.size && <Ionicons name="checkmark" size={20} color="#00A86B" />}
-            </TouchableOpacity>
+            <React.Fragment key={opt.size}>
+              <TouchableOpacity style={styles.settingsRow} onPress={() => selectFontSize(opt.size)}>
+                <View style={[styles.settingsIcon, { backgroundColor: '#4a7fa5' }]}>
+                  <Ionicons
+                    name={fontSize === opt.size ? 'radio-button-on' : 'radio-button-off'}
+                    size={20}
+                    color={fontSize === opt.size ? '#00A86B' : '#fff'}
+                  />
+                </View>
+                <View style={styles.settingsRowText}>
+                  <Text style={[styles.settingsRowTitle, fontSize === opt.size && { color: '#00A86B' }]}>
+                    {opt.label} font
+                  </Text>
+                  <Text style={[styles.settingsRowSub, { fontSize: opt.size - 2 }]}>
+                    Preview at {opt.size}px
+                  </Text>
+                </View>
+                {fontSize === opt.size && <Ionicons name="checkmark" size={20} color="#00A86B" />}
+              </TouchableOpacity>
+              {opt.size !== 17 && <View style={styles.groupSep} />}
+            </React.Fragment>
           ))}
         </View>
 
-        {/* ── PRIVACY ─────────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>PRIVACY</Text>
-          <View style={styles.row}>
-            <Ionicons name="checkmark-done-outline" size={22} color="#4a7fa5" />
-            <Text style={styles.rowText}>Read receipts</Text>
-            <Switch
-              value={readReceipts}
-              onValueChange={toggleReadReceipts}
-              trackColor={{ false: 'rgba(255,255,255,0.07)', true: '#00A86B' }}
-              thumbColor="#fff"
-            />
-          </View>
-          <TouchableOpacity style={styles.row} onPress={openTwoStepModal}>
-            <Ionicons name="lock-closed-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>Two-step verification</Text>
-              <Text style={styles.rowSub}>{existingPin ? 'PIN set — tap to change' : 'Not enabled'}</Text>
+        {/* ── GROUP 5: About HowFar ──────────────────────────────────── */}
+        <View style={styles.settingsGroup}>
+          <TouchableOpacity style={styles.settingsRow} onPress={() => setShowNotifTonePicker(true)}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#e87c5c' }]}>
+              <Ionicons name="notifications-outline" size={20} color="#fff" />
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>Notification tone</Text>
+              <Text style={styles.settingsRowSub}>{NOTIFICATION_TONE_OPTIONS.find(r => r.value === notificationTone)?.label || notificationTone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
           </TouchableOpacity>
+          <View style={styles.groupSep} />
+          <View style={styles.settingsRow}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#00A86B' }]}>
+              <Text style={{ fontSize: 18 }}>ℹ️</Text>
+            </View>
+            <View style={styles.settingsRowText}>
+              <Text style={styles.settingsRowTitle}>About HowFar</Text>
+              <Text style={styles.settingsRowSub}>Version {APP_VERSION} · by Obosa</Text>
+            </View>
+          </View>
         </View>
 
-        {/* ── ABOUT ───────────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>ABOUT</Text>
-          <TouchableOpacity
-            style={styles.row}
-            onPress={() => toggleTheme(theme.mode === 'dark' ? 'light' : 'dark')}
-          >
-            <Ionicons name="contrast-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>Theme</Text>
-              <Text style={styles.rowSub}>{theme.mode === 'dark' ? 'Dark' : 'Light'}</Text>
+        {/* Sign out */}
+        <View style={[styles.settingsGroup, { marginBottom: 32 }]}>
+          <TouchableOpacity style={styles.settingsRow} onPress={handleSignOut}>
+            <View style={[styles.settingsIcon, { backgroundColor: '#c62828' }]}>
+              <Ionicons name="log-out-outline" size={20} color="#fff" />
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
+            <View style={styles.settingsRowText}>
+              <Text style={[styles.settingsRowTitle, { color: '#c62828' }]}>Sign Out</Text>
+            </View>
           </TouchableOpacity>
-          <View style={styles.row}>
-            <Ionicons name="information-circle-outline" size={22} color="#4a7fa5" />
-            <View style={styles.rowRight}>
-              <Text style={styles.rowText}>HowFar Messenger</Text>
-              <Text style={styles.rowSub}>Version {APP_VERSION} • by Obosa</Text>
-            </View>
-          </View>
         </View>
 
       </ScrollView>
@@ -691,69 +711,77 @@ export default function SettingsScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#060d14' },
+
+  // Header
   header: {
     paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
-    paddingBottom: 14,
+    paddingBottom: 12,
     paddingHorizontal: 16,
     backgroundColor: '#0d1b2a',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  headerTitle: { color: '#E8F4F8', fontSize: 20, fontWeight: 'bold' },
+  headerTitle: { color: '#E8F4F8', fontSize: 22, fontWeight: 'bold' },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
 
-  section: { backgroundColor: '#0f2033', marginBottom: 8, paddingTop: 8 },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: '#00A86B',
-    paddingHorizontal: 16, paddingBottom: 6, letterSpacing: 0.5,
-    backgroundColor: '#0a1520',
-  },
-
-  profileCard: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    padding: 16, gap: 16,
+  // Profile section (WhatsApp style: avatar left, text right)
+  profileSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f2033',
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 16,
+    marginBottom: 8,
   },
   avatarWrapper: { position: 'relative' },
-  profileAvatarImg: {
-    width: 70, height: 70, borderRadius: 35,
-  },
+  profileAvatarImg: { width: 80, height: 80, borderRadius: 40 },
   profileAvatar: {
-    width: 70, height: 70, borderRadius: 35,
+    width: 80, height: 80, borderRadius: 40,
     backgroundColor: '#00A86B',
     justifyContent: 'center', alignItems: 'center',
   },
-  profileAvatarText: { color: '#fff', fontSize: 28, fontWeight: 'bold' },
+  profileAvatarText: { color: '#fff', fontSize: 32, fontWeight: 'bold' },
   cameraOverlay: {
     position: 'absolute', bottom: 0, right: 0,
     backgroundColor: '#00A86B', borderRadius: 12,
-    width: 24, height: 24,
+    width: 26, height: 26,
     justifyContent: 'center', alignItems: 'center',
     borderWidth: 2, borderColor: '#0f2033',
   },
   profileInfo: { flex: 1 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  profileName: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8', flex: 1 },
-  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  editBtnText: { fontSize: 14, color: '#00A86B' },
-  profilePhone: { fontSize: 14, color: '#4a7fa5', marginTop: 4 },
+  profileName: { fontSize: 20, fontWeight: 'bold', color: '#E8F4F8' },
+  profileAbout: { fontSize: 13, color: '#4a7fa5', marginTop: 4, fontStyle: 'italic' },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   nameInput: {
     flex: 1, borderBottomWidth: 1, borderBottomColor: '#00A86B',
     fontSize: 18, color: '#E8F4F8', paddingBottom: 4,
   },
-  aboutRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    marginTop: 8, paddingVertical: 4,
-  },
-  aboutText: { flex: 1, fontSize: 13, color: '#4a7fa5', fontStyle: 'italic' },
 
-  row: {
-    flexDirection: 'row', alignItems: 'center',
-    padding: 16, gap: 14,
-    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
+  // Grouped settings rows
+  settingsGroup: {
     backgroundColor: '#0f2033',
+    borderRadius: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    overflow: 'hidden',
   },
-  rowRight: { flex: 1 },
-  rowText: { fontSize: 16, color: '#E8F4F8', flex: 1 },
-  rowLabel: { fontSize: 16, color: '#E8F4F8' },
-  rowSub: { fontSize: 12, color: '#4a7fa5', marginTop: 1 },
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    gap: 14,
+  },
+  settingsIcon: {
+    width: 36, height: 36, borderRadius: 10,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  settingsRowText: { flex: 1 },
+  settingsRowTitle: { fontSize: 16, color: '#E8F4F8', fontWeight: '500' },
+  settingsRowSub: { fontSize: 12, color: '#4a7fa5', marginTop: 2 },
+  groupSep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 64 },
 
   // Modal
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },

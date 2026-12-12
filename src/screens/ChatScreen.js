@@ -746,6 +746,40 @@ export default function ChatScreen({ navigation, route }) {
     );
   }
 
+  // ── formatDuration helper ─────────────────────────────────────────────────
+
+  function formatDuration(secs) {
+    if (!secs) return '0:00';
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  }
+
+  // ── Video note handler ────────────────────────────────────────────────────
+
+  async function handleVideoNote() {
+    const { status } = await ImagePicker.getCameraPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: s2 } = await ImagePicker.requestCameraPermissionsAsync();
+      if (s2 !== 'granted') return;
+    }
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: 'Videos',
+        videoMaxDuration: 60,
+      });
+      if (result.canceled) return;
+      setUploading(true);
+      const asset = result.assets[0];
+      const url = await uploadMedia(asset.uri, 'video', chatId);
+      await sendMessage(chatId, { senderId: user.uid, text: '', type: 'video', mediaUrl: url });
+    } catch (err) {
+      Alert.alert('Error', 'Could not send video note: ' + err.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   // ── renderMessage ─────────────────────────────────────────────────────────
 
   function renderMessage({ item }) {
@@ -759,6 +793,30 @@ export default function ChatScreen({ navigation, route }) {
             <Text style={{ fontStyle: 'italic', color: '#4a7fa5', fontSize: 14 }}>This message was deleted</Text>
           </View>
         </View>
+      );
+    }
+
+    // Call history bubble
+    if (item.type === 'call') {
+      const time = item.createdAt?.seconds
+        ? new Date(item.createdAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : '';
+      return (
+        <TouchableOpacity activeOpacity={0.85} onLongPress={() => openContextMenu(item)} delayLongPress={300}>
+          <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
+            <View style={styles.callBubble}>
+              <View style={styles.callIconCircle}>
+                <Ionicons name={item.callType === 'video' ? 'videocam' : 'call'} size={18} color="#00A86B" />
+              </View>
+              <View style={styles.callBubbleInfo}>
+                <Text style={styles.callBubbleTitle}>{item.callType === 'video' ? 'Video call' : 'Voice call'}</Text>
+                <Text style={styles.callBubbleSub}>
+                  {item.answered ? formatDuration(item.duration) : 'No answer'} · {time}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </TouchableOpacity>
       );
     }
 
@@ -949,23 +1007,31 @@ export default function ChatScreen({ navigation, route }) {
 
         <TouchableOpacity
           style={{ marginLeft: 8, padding: 6 }}
-          onPress={() => navigation.navigate('Call', {
-            callId: `${user?.uid}_${contactUid}_${Date.now()}`,
-            callType: 'voice', callerId: user?.uid, calleeId: contactUid,
-            callerName: user?.displayName || 'User', isCallee: false,
-          })}
+          onPress={() => Alert.alert(
+            'Start a call',
+            '',
+            [
+              {
+                text: '📞 Voice call',
+                onPress: () => navigation.navigate('Call', {
+                  callId: `${user?.uid}_${contactUid}_${Date.now()}`,
+                  callType: 'voice', callerId: user?.uid, calleeId: contactUid,
+                  callerName: user?.displayName || 'User', isCallee: false,
+                }),
+              },
+              {
+                text: '📹 Video call',
+                onPress: () => navigation.navigate('Call', {
+                  callId: `${user?.uid}_${contactUid}_${Date.now()}`,
+                  callType: 'video', callerId: user?.uid, calleeId: contactUid,
+                  callerName: user?.displayName || 'User', isCallee: false,
+                }),
+              },
+              { text: 'Cancel', style: 'cancel' },
+            ]
+          )}
         >
           <Ionicons name="call-outline" size={22} color="#E8F4F8" />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={{ marginLeft: 8, padding: 6 }}
-          onPress={() => navigation.navigate('Call', {
-            callId: `${user?.uid}_${contactUid}_${Date.now()}`,
-            callType: 'video', callerId: user?.uid, calleeId: contactUid,
-            callerName: user?.displayName || 'User', isCallee: false,
-          })}
-        >
-          <Ionicons name="videocam-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
 
         <TouchableOpacity style={{ marginLeft: 8, padding: 6 }} onPress={() => setShowMoreMenu(true)}>
@@ -1070,19 +1136,21 @@ export default function ChatScreen({ navigation, route }) {
         </View>
       )}
 
+      {/* Video note shortcut */}
+      <TouchableOpacity style={styles.videoNoteBtn} onPress={handleVideoNote}>
+        <Ionicons name="videocam-outline" size={16} color="#00A86B" />
+        <Text style={styles.videoNoteBtnText}>Record video note</Text>
+      </TouchableOpacity>
+
       <View style={[styles.inputRow, isBlocked && { opacity: 0.4 }]}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) setShowAttachPicker(true); }}>
-          <Ionicons name="attach" size={24} color="#4a7fa5" />
+        {/* Emoji picker */}
+        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) Alert.alert('Emoji', 'Emoji picker coming soon'); }}>
+          <Ionicons name="happy-outline" size={24} color="#4a7fa5" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) handleCamera(); }}>
-          <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.gifBtn} onPress={() => { if (!isBlocked) setShowGifModal(true); }}>
-          <Text style={styles.gifBtnText}>GIF</Text>
-        </TouchableOpacity>
+        {/* Text input */}
         <TransliteratingInput
           style={styles.textInput}
-          placeholder={isBlocked ? 'Unblock to send messages' : 'Message...'}
+          placeholder={isBlocked ? 'Unblock to send messages' : 'Message'}
           placeholderTextColor="#4a7fa5"
           value={text}
           onChangeText={isBlocked ? undefined : setText}
@@ -1092,6 +1160,15 @@ export default function ChatScreen({ navigation, route }) {
           autoCorrect={true}
           keyboardType="default"
         />
+        {/* Attachment */}
+        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) setShowAttachPicker(true); }}>
+          <Ionicons name="attach" size={24} color="#4a7fa5" />
+        </TouchableOpacity>
+        {/* Camera */}
+        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) handleCamera(); }}>
+          <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
+        </TouchableOpacity>
+        {/* Send / mic */}
         {text.trim() ? (
           <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isBlocked}>
             <Ionicons name="send" size={20} color="#fff" />
@@ -1342,6 +1419,13 @@ export default function ChatScreen({ navigation, route }) {
             >
               <View style={styles.attachIcon}><Ionicons name="location-outline" size={26} color="#00A86B" /></View>
               <Text style={styles.attachLabel}>Location</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.attachOption}
+              onPress={() => { setShowAttachPicker(false); setShowGifModal(true); }}
+            >
+              <View style={styles.attachIcon}><Text style={{ fontSize: 20, color: '#00A86B', fontWeight: 'bold' }}>GIF</Text></View>
+              <Text style={styles.attachLabel}>GIF</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -1746,4 +1830,41 @@ const styles = StyleSheet.create({
   fullscreenModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
   fullscreenClose: { position: 'absolute', top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, right: 16, zIndex: 10, padding: 8 },
   fullscreenImage: { width: '100%', height: '80%' },
+
+  // Call bubble
+  callBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f2033',
+    borderWidth: 1,
+    borderColor: 'rgba(0,168,107,0.2)',
+    borderRadius: 12,
+    padding: 12,
+    gap: 12,
+    maxWidth: 240,
+  },
+  callIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0,168,107,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  callBubbleInfo: { flex: 1 },
+  callBubbleTitle: { fontSize: 14, fontWeight: '600', color: '#E8F4F8' },
+  callBubbleSub: { fontSize: 12, color: '#4a7fa5', marginTop: 2 },
+
+  // Video note button
+  videoNoteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    backgroundColor: '#0d1b2a',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.07)',
+  },
+  videoNoteBtnText: { fontSize: 13, color: '#00A86B' },
 });

@@ -20,7 +20,6 @@ export default function ChatListScreen({ navigation }) {
   const { t, locale } = useLanguage();
   const [chats, setChats] = useState([]);
   const [search, setSearch] = useState('');
-  const [searching, setSearching] = useState(false);
   const [missedCallCount, setMissedCallCount] = useState(0);
   const [latestMissedCall, setLatestMissedCall] = useState(null);
   const searchRef = useRef(null);
@@ -59,7 +58,6 @@ export default function ChatListScreen({ navigation }) {
   }
 
   async function archiveChat(chatId) {
-    // Remove from pinned first
     const nextPinned = pinnedIds.filter(id => id !== chatId);
     setPinnedIds(nextPinned);
     await AsyncStorage.setItem('pinnedChats', JSON.stringify(nextPinned)).catch(() => {});
@@ -279,6 +277,9 @@ export default function ChatListScreen({ navigation }) {
 
   const archivedChats = chats.filter(c => archivedIds.includes(c.id));
 
+  // Total unread across all visible chats
+  const totalUnread = sortedChats.reduce((sum, c) => sum + getUnreadCount(c), 0);
+
   function navigateToChat(item) {
     const unread = getUnreadCount(item);
     const screen = item.isGroup ? 'GroupChat' : 'Chat';
@@ -290,9 +291,23 @@ export default function ChatListScreen({ navigation }) {
     });
   }
 
+  function getLastMessagePreview(item) {
+    const last = item.lastMessage;
+    if (!last) return '';
+    if (last.type === 'call') {
+      return last.callType === 'video' ? '📹 Video call' : '📞 Voice call';
+    }
+    if (last.type === 'voice' || last.type === 'audio') return '🎤 Voice note';
+    if (last.type === 'image') return '📷 Photo';
+    if (last.type === 'video') return '📹 Video';
+    if (last.type === 'document') return '📄 Document';
+    if (last.type === 'location') return '📍 Location';
+    return last.text || '';
+  }
+
   function renderChatItem({ item }) {
     const name = getOtherName(item);
-    const preview = item.lastMessage?.text || '';
+    const preview = getLastMessagePreview(item);
     const time = formatTime(item.lastMessage?.createdAt || item.updatedAt);
     const unread = getUnreadCount(item);
     const contactUid = getOtherId(item);
@@ -307,12 +322,16 @@ export default function ChatListScreen({ navigation }) {
         delayLongPress={350}
       >
         <View style={styles.avatarContainer}>
-          <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
-            {item.isGroup
-              ? <Ionicons name="people" size={22} color="#fff" />
-              : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
-            }
-          </View>
+          {item.photoURL ? (
+            <Image source={{ uri: item.photoURL }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, item.isGroup && { backgroundColor: '#1565c0' }]}>
+              {item.isGroup
+                ? <Ionicons name="people" size={22} color="#fff" />
+                : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+              }
+            </View>
+          )}
           {isOnline && <View style={styles.onlineDot} />}
         </View>
         <View style={styles.chatInfo}>
@@ -338,45 +357,50 @@ export default function ChatListScreen({ navigation }) {
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Image source={require('../../assets/logo.png')} style={styles.headerLogo} resizeMode="contain" />
-          <View>
-            <Text style={styles.appName}>HowFar Messenger</Text>
-            <Text style={styles.tagline}>by Obosa</Text>
-            {missedCallCount > 0 && (
-              <View style={styles.missedCallBadge}>
-                <Ionicons name="call" size={12} color="#fff" />
-                <Text style={styles.missedCallText}>{missedCallCount} missed call{missedCallCount > 1 ? 's' : ''}</Text>
-              </View>
-            )}
-          </View>
-        </View>
-        <TouchableOpacity onPress={() => { setSearching(true); setTimeout(() => searchRef.current?.focus(), 100); }}>
-          <Ionicons name="search" size={22} color="#E8F4F8" />
-        </TouchableOpacity>
-      </View>
 
-      {searching && (
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
-          <TextInput
-            ref={searchRef}
-            style={styles.searchInput}
-            placeholder={t('search') + ' chats...'}
-            value={search}
-            onChangeText={setSearch}
-            placeholderTextColor="#4a7fa5"
-            autoFocus
-            lang={locale}
-            autoCorrect={true}
-            keyboardType="default"
-          />
-          <TouchableOpacity onPress={() => { setSearch(''); setSearching(false); Keyboard.dismiss(); }}>
-            <Ionicons name="close" size={20} color="#4a7fa5" />
+      {/* WhatsApp-style header */}
+      <View style={styles.header}>
+        <Text style={styles.appTitle}>HowFar</Text>
+        <View style={styles.headerRight}>
+          <TouchableOpacity style={styles.headerIconBtn} onPress={() => navigation.navigate('Contacts')}>
+            <Ionicons name="camera-outline" size={22} color="#E8F4F8" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.headerIconBtn}
+            onPress={() => Alert.alert('Menu', '', [
+              { text: 'New group', onPress: () => navigation.navigate('Contacts') },
+              { text: 'Archived chats', onPress: () => setShowArchived(true) },
+              { text: 'Settings', onPress: () => navigation.navigate('Settings') },
+              { text: 'Cancel', style: 'cancel' },
+            ])}
+          >
+            <Ionicons name="ellipsis-vertical" size={22} color="#E8F4F8" />
           </TouchableOpacity>
         </View>
-      )}
+      </View>
+
+      {/* Persistent search bar below header */}
+      <View style={styles.searchBar}>
+        <Ionicons name="search" size={16} color="#4a7fa5" style={{ marginRight: 8 }} />
+        <TextInput
+          ref={searchRef}
+          style={styles.searchInput}
+          placeholder="Search"
+          value={search}
+          onChangeText={setSearch}
+          placeholderTextColor="#4a7fa5"
+          lang={locale}
+          autoCorrect={true}
+          keyboardType="default"
+          returnKeyType="search"
+          onSubmitEditing={Keyboard.dismiss}
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={() => { setSearch(''); Keyboard.dismiss(); }}>
+            <Ionicons name="close" size={18} color="#4a7fa5" />
+          </TouchableOpacity>
+        )}
+      </View>
 
       <FlatList
         data={sortedChats}
@@ -410,8 +434,9 @@ export default function ChatListScreen({ navigation }) {
         }
       />
 
+      {/* FAB */}
       <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('Contacts')}>
-        <Ionicons name="add" size={30} color="#fff" />
+        <Ionicons name="create-outline" size={26} color="#fff" />
       </TouchableOpacity>
 
       {/* Archived chats modal */}
@@ -427,7 +452,7 @@ export default function ChatListScreen({ navigation }) {
             <ScrollView>
               {archivedChats.map(item => {
                 const name = getOtherName(item);
-                const preview = item.lastMessage?.text || '';
+                const preview = getLastMessagePreview(item);
                 const unread = getUnreadCount(item);
                 return (
                   <TouchableOpacity
@@ -475,45 +500,68 @@ export default function ChatListScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#060d14' },
+
+  // WhatsApp-style header
   header: {
     paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
-    paddingBottom: 14,
+    paddingBottom: 10,
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#0d1b2a',
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  headerLogo: { width: 36, height: 36, borderRadius: 6 },
-  appName: { color: '#E8F4F8', fontSize: 18, fontWeight: 'bold' },
-  tagline: { color: '#4a7fa5', fontSize: 11, fontStyle: 'italic' },
-  missedCallBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#c62828', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, gap: 4, alignSelf: 'flex-start' },
-  missedCallText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  missedBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#c62828', paddingHorizontal: 16, paddingVertical: 10 },
-  missedBannerText: { color: '#fff', fontSize: 13, fontWeight: '600', flex: 1 },
+  appTitle: {
+    color: '#00A86B',
+    fontSize: 24,
+    fontWeight: 'bold',
+    letterSpacing: 0.3,
+  },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  headerIconBtn: { padding: 8 },
+
+  // Persistent search bar
   searchBar: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#0d1b2a', margin: 10, borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    marginHorizontal: 12,
+    marginVertical: 8,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   searchInput: { flex: 1, fontSize: 15, color: '#E8F4F8' },
+
+  // Chat list items
   chatItem: {
-    flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12,
-    backgroundColor: '#0f2033',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 12,
+    backgroundColor: '#060d14',
   },
   avatarContainer: { position: 'relative' },
   avatar: {
-    width: 50, height: 50, borderRadius: 25,
-    backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center',
-  },
-  avatarText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
-  onlineDot: {
-    position: 'absolute', bottom: 1, right: 1,
-    width: 10, height: 10, borderRadius: 5,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#00A86B',
-    borderWidth: 2, borderColor: '#0f2033',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  onlineDot: {
+    position: 'absolute',
+    bottom: 1,
+    right: 1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#00A86B',
+    borderWidth: 2,
+    borderColor: '#060d14',
   },
   chatInfo: { flex: 1 },
   chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
@@ -524,28 +572,74 @@ const styles = StyleSheet.create({
   chatTimeGreen: { color: '#00A86B', fontWeight: '700' },
   chatPreview: { fontSize: 13, color: '#4a7fa5', flex: 1 },
   chatPreviewBold: { fontWeight: '700', color: '#4a7fa5' },
-  sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 76 },
+  sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 70 },
+
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 48, marginTop: 60 },
   emptyText: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8', marginTop: 16 },
   emptyHint: { fontSize: 13, color: '#4a7fa5', marginTop: 6 },
+
+  // FAB
   fab: {
-    position: 'absolute', bottom: 24, right: 20,
-    width: 56, height: 56, borderRadius: 28,
-    backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center', elevation: 6,
+    position: 'absolute',
+    bottom: 20,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#00A86B',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#00A86B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 4,
   },
+
   unreadBadge: {
-    backgroundColor: '#00A86B', borderRadius: 12,
-    minWidth: 22, height: 22, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5,
+    backgroundColor: '#00A86B',
+    borderRadius: 12,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 5,
   },
   unreadBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
+
+  missedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#c62828',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  missedBannerText: { color: '#fff', fontSize: 13, fontWeight: '600', flex: 1 },
+
   archivedRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#0f2033', padding: 16,
-    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#060d14',
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.07)',
   },
   archivedRowText: { flex: 1, fontSize: 15, color: '#4a7fa5', fontWeight: '600' },
+
   archiveModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  archiveModalBox: { backgroundColor: '#0d1b2a', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '80%' },
-  archiveModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  archiveModalBox: {
+    backgroundColor: '#0d1b2a',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    maxHeight: '80%',
+  },
+  archiveModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
   archiveModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
 });

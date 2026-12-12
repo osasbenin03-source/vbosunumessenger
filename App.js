@@ -11,7 +11,6 @@ import AppNavigator from './src/navigation/AppNavigator';
 import { listenForIncomingCalls } from './src/services/callService';
 import { registerForPushNotifications, registerNotificationCategories, setReplySender } from './src/services/notificationService';
 import { sendMessage } from './src/services/messagingService';
-import { playRingtone } from './src/services/ringtone';
 import { getAuth } from 'firebase/auth';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import { ThemeProvider } from './src/contexts/ThemeContext';
@@ -62,9 +61,8 @@ export default function App() {
 
         callUnsub = listenForIncomingCalls(user.uid, call => {
           console.log('[App] Incoming call:', call.callId);
-          AsyncStorage.getItem('ringtone').then(savedRingtone => {
-            playRingtone(savedRingtone || 'classic_ring').catch(() => {});
-          }).catch(() => { playRingtone('classic_ring').catch(() => {}); });
+          // Navigate to CallScreen — it handles the ringtone itself
+          // Do NOT play ringtone here (CallScreen plays it, avoid duplicate)
           if (navigationRef.current) {
             navigationRef.current.navigate('Call', {
               callId: call.callId,
@@ -105,12 +103,19 @@ export default function App() {
     });
 
     // Handle incoming call notification while app is foregrounded
+    // Note: ringtone is handled by CallScreen — do not play here
     const foregroundListener = Notifications.addNotificationReceivedListener(notification => {
       const data = notification.request.content.data;
-      if (data?.type === 'incoming_call') {
-        AsyncStorage.getItem('ringtone').then(savedRingtone => {
-          playRingtone(savedRingtone || 'classic_ring').catch(() => {});
-        }).catch(() => { playRingtone('classic_ring').catch(() => {}); });
+      if (data?.type === 'incoming_call' && navigationRef.current) {
+        // Navigate to call screen — it plays the ringtone
+        navigationRef.current.navigate('Call', {
+          callId: data.callId,
+          callType: data.callType || 'voice',
+          callerId: data.callerId,
+          calleeId: data.calleeId,
+          callerName: data.callerName || 'Unknown',
+          isCallee: true,
+        });
       }
     });
 

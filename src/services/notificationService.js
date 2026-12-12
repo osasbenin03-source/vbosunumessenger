@@ -44,12 +44,21 @@ export async function registerForPushNotifications(uid) {
     }
     if (finalStatus !== 'granted') return null;
 
-    const tokenData = await Notifications.getExpoPushTokenAsync();
-    const expoPushToken = tokenData.data;
+    // Get Expo push token — works with Expo's push relay to FCM
+    const tokenData = await Notifications.getExpoPushTokenAsync({
+      projectId: 'howfar-messenger',
+    }).catch(() => null);
 
-    // Save token under field 'expoPushToken' on the user document
+    const expoPushToken = tokenData?.data;
+    if (!expoPushToken) {
+      console.warn('[notifications] Could not get push token');
+      return null;
+    }
+
+    // Save token to Firestore so other users can send us notifications
     await setDoc(doc(db, 'users', uid), { expoPushToken }, { merge: true });
 
+    // Also save native FCM token for direct FCM sending
     try {
       const nativeTokenData = await Notifications.getDevicePushTokenAsync();
       if (nativeTokenData?.data) {
@@ -66,6 +75,7 @@ export async function registerForPushNotifications(uid) {
         sound: 'default',
         enableVibrate: true,
         showBadge: true,
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       });
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Messages',
@@ -75,12 +85,11 @@ export async function registerForPushNotifications(uid) {
         sound: 'default',
         enableVibrate: true,
         showBadge: true,
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       });
     }
 
-    // Register interactive notification categories (e.g. reply action)
     await registerNotificationCategories();
-
     return expoPushToken;
   } catch (err) {
     console.warn('[notifications] register error:', err?.message);

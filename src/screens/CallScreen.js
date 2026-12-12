@@ -274,7 +274,7 @@ export default function CallScreen({ navigation, route }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
+      <StatusBar barStyle="light-content" backgroundColor="#060d14" />
 
       {isVideo && RTCView && remoteStreamURL ? (
         <>
@@ -283,6 +283,7 @@ export default function CallScreen({ navigation, route }) {
             style={styles.remoteVideo}
             objectFit="cover"
           />
+          {/* Local PiP */}
           {localStreamURL && cameraOn && (
             <RTCView
               streamURL={localStreamURL}
@@ -291,18 +292,46 @@ export default function CallScreen({ navigation, route }) {
               zOrder={1}
             />
           )}
+          {/* Top-right vertical icon stack for video call */}
+          <View style={styles.videoTopRight}>
+            <TouchableOpacity style={styles.videoIconBtn}>
+              <Ionicons name="person-add-outline" size={22} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.videoIconBtn} onPress={flipCamera}>
+              <Ionicons name="camera-reverse-outline" size={22} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.videoIconBtn} onPress={toggleCamera}>
+              <Ionicons name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'} size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
         </>
       ) : (
-        <View style={styles.info}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(callerName || 'U').charAt(0).toUpperCase()}</Text>
+        <>
+          {/* Voice call top header row */}
+          <View style={styles.voiceTopBar}>
+            <TouchableOpacity style={{ padding: 8 }}>
+              <Ionicons name="chevron-down-outline" size={22} color="#4a7fa5" />
+            </TouchableOpacity>
+            <Text style={styles.voiceTopName} numberOfLines={1}>
+              {isCallee ? callerName : (route.params?.chatName || 'User')}
+            </Text>
+            <TouchableOpacity style={{ padding: 8 }}>
+              <Ionicons name="person-add-outline" size={22} color="#4a7fa5" />
+            </TouchableOpacity>
           </View>
-          <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
-          <Text style={styles.status}>
-            {callError ? '⚠️ Connection failed' : connected ? formatTime(seconds) : isCallee ? 'Incoming...' : 'Calling...'}
-          </Text>
-          <Text style={styles.callType}>{isVideo ? 'Video Call' : 'Voice Call'}</Text>
-        </View>
+          <Text style={styles.encryptedLabel}>🔒 End-to-end encrypted</Text>
+
+          {/* Avatar */}
+          <View style={styles.voiceCenter}>
+            <View style={[styles.avatar, connected && styles.avatarConnected]}>
+              <Text style={styles.avatarText}>{(callerName || 'U').charAt(0).toUpperCase()}</Text>
+            </View>
+            <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
+            <Text style={styles.status}>
+              {callError ? '⚠️ Connection failed' : connected ? `Connected ${formatTime(seconds)}` : isCallee ? 'Ringing...' : 'Calling...'}
+            </Text>
+          </View>
+        </>
       )}
 
       {/* Hidden 1x1 RTCView: required on Android for remote audio routing on voice calls */}
@@ -310,105 +339,275 @@ export default function CallScreen({ navigation, route }) {
         <RTCView streamURL={remoteStreamURL} style={styles.hiddenAudio} />
       ) : null}
 
-      <View style={[styles.controls, isVideo && styles.controlsVideo]}>
-        {isCallee && !connected && (
-          <View style={styles.incomingControls}>
-            <Text style={styles.swipeHint}>← Decline   Answer →</Text>
-            <View style={styles.incomingBtns} {...panRef.current.panHandlers}>
-              <TouchableOpacity style={styles.declineBtn} onPress={handleEnd}>
-                <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.answerBtn} onPress={handleAnswer}>
-                <Ionicons name="call" size={28} color="#fff" />
-              </TouchableOpacity>
+      {/* Controls panel */}
+      {isVideo ? (
+        /* Video call bottom pill bar */
+        <View style={styles.videoControlsBar}>
+          <TouchableOpacity style={styles.videoCtrlBtn}>
+            <Ionicons name="ellipsis-horizontal" size={22} color="#fff" />
+            <Text style={styles.ctrlLabel}>More</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.videoCtrlBtn, speaker && styles.ctrlBtnActive]}
+            onPress={async () => {
+              const next = !speaker;
+              setSpeaker(next);
+              try {
+                await Audio.setAudioModeAsync({
+                  allowsRecordingIOS: true,
+                  playsInSilentModeIOS: true,
+                  staysActiveInBackground: true,
+                  playThroughEarpieceAndroid: !next,
+                  shouldDuckAndroid: false,
+                });
+              } catch (_) {}
+            }}
+          >
+            <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={22} color="#fff" />
+            <Text style={styles.ctrlLabel}>Speaker</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.videoCtrlBtn, !cameraOn && styles.ctrlBtnActive]} onPress={toggleCamera}>
+            <Ionicons name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'} size={22} color="#fff" />
+            <Text style={styles.ctrlLabel}>Camera</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.videoCtrlBtn, muted && styles.ctrlBtnActive]} onPress={toggleMute}>
+            <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={22} color="#fff" />
+            <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.videoEndBtn} onPress={handleEnd}>
+            <Ionicons name="call" size={24} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        /* Voice call bottom card */
+        <View style={styles.voiceControlsCard}>
+          {isCallee && !connected ? (
+            <View style={styles.incomingControls}>
+              <Text style={styles.swipeHint}>← Decline   Answer →</Text>
+              <View style={styles.incomingBtns} {...panRef.current.panHandlers}>
+                <TouchableOpacity style={styles.declineBtn} onPress={handleEnd}>
+                  <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.answerBtn} onPress={handleAnswer}>
+                  <Ionicons name="call" size={28} color="#fff" />
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        )}
-
-        {(!isCallee || connected) && (
-          <>
-            <TouchableOpacity
-              style={[styles.ctrlBtn, muted && styles.ctrlBtnActive]}
-              onPress={toggleMute}
-            >
-              <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={24} color="#fff" />
-              <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
-            </TouchableOpacity>
-
-            {isVideo && (
-              <TouchableOpacity
-                style={[styles.ctrlBtn, !cameraOn && styles.ctrlBtnActive]}
-                onPress={toggleCamera}
-              >
-                <Ionicons
-                  name={cameraOn ? 'videocam-outline' : 'videocam-off-outline'}
-                  size={24}
-                  color="#fff"
-                />
-                <Text style={styles.ctrlLabel}>{cameraOn ? 'Camera' : 'Camera off'}</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity style={styles.endBtn} onPress={handleEnd}>
-              <Ionicons name="call" size={28} color="#fff" />
-            </TouchableOpacity>
-
-            {isVideo && (
-              <TouchableOpacity style={styles.ctrlBtn} onPress={flipCamera}>
-                <Ionicons name="camera-reverse-outline" size={24} color="#fff" />
-                <Text style={styles.ctrlLabel}>Flip</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity
-              style={[styles.ctrlBtn, speaker && styles.ctrlBtnActive]}
-              onPress={async () => {
-                const next = !speaker;
-                setSpeaker(next);
-                try {
-                  await Audio.setAudioModeAsync({
-                    allowsRecordingIOS: true,
-                    playsInSilentModeIOS: true,
-                    staysActiveInBackground: true,
-                    playThroughEarpieceAndroid: !next,
-                    shouldDuckAndroid: false,
-                  });
-                } catch (_) {}
-              }}
-            >
-              <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={24} color="#fff" />
-              <Text style={styles.ctrlLabel}>Speaker</Text>
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
+          ) : (
+            <>
+              {/* Row 1 */}
+              <View style={styles.ctrlRow}>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity
+                    style={[styles.ctrlBtn, speaker && styles.ctrlBtnActive]}
+                    onPress={async () => {
+                      const next = !speaker;
+                      setSpeaker(next);
+                      try {
+                        await Audio.setAudioModeAsync({
+                          allowsRecordingIOS: true,
+                          playsInSilentModeIOS: true,
+                          staysActiveInBackground: true,
+                          playThroughEarpieceAndroid: !next,
+                          shouldDuckAndroid: false,
+                        });
+                      } catch (_) {}
+                    }}
+                  >
+                    <Ionicons name={speaker ? 'volume-high' : 'volume-high-outline'} size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>Speaker</Text>
+                </View>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity
+                    style={[styles.ctrlBtn, !cameraOn && isVideo && styles.ctrlBtnActive]}
+                    onPress={isVideo ? toggleCamera : undefined}
+                  >
+                    <Ionicons name="videocam-outline" size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>Video</Text>
+                </View>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity style={[styles.ctrlBtn, muted && styles.ctrlBtnActive]} onPress={toggleMute}>
+                    <Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
+                </View>
+              </View>
+              {/* Row 2 */}
+              <View style={styles.ctrlRow}>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity style={styles.ctrlBtn}>
+                    <Ionicons name="ellipsis-horizontal" size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>More</Text>
+                </View>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity style={styles.ctrlBtn}>
+                    <Ionicons name="share-outline" size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>Share</Text>
+                </View>
+                <View style={styles.ctrlItem}>
+                  <TouchableOpacity style={styles.endBtn} onPress={handleEnd}>
+                    <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                  </TouchableOpacity>
+                  <Text style={styles.ctrlLabel}>End</Text>
+                </View>
+              </View>
+            </>
+          )}
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#060d14', justifyContent: 'space-between' },
-  info: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingTop: 60, backgroundColor: '#0f2033', borderRadius: 24, margin: 16 },
-  avatar: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
-  avatarText: { color: '#fff', fontSize: 40, fontWeight: 'bold' },
-  name: { color: '#E8F4F8', fontSize: 26, fontWeight: 'bold', textAlign: 'center' },
-  status: { color: 'rgba(232,244,248,0.7)', fontSize: 16 },
-  callType: { color: 'rgba(232,244,248,0.5)', fontSize: 13 },
+
+  // Voice call top bar
+  voiceTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    paddingHorizontal: 16,
+    paddingBottom: 4,
+  },
+  voiceTopName: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#E8F4F8',
+  },
+  encryptedLabel: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#4a7fa5',
+    marginTop: 4,
+    marginBottom: 8,
+  },
+
+  // Voice call center content
+  voiceCenter: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 14,
+  },
+  avatar: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#00A86B',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarConnected: {
+    shadowColor: '#00A86B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  avatarText: { color: '#fff', fontSize: 48, fontWeight: 'bold' },
+  name: { color: '#E8F4F8', fontSize: 24, fontWeight: 'bold', textAlign: 'center' },
+  status: { color: '#4a7fa5', fontSize: 15 },
+
+  // Video call streams
   remoteVideo: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
   localVideo: {
     position: 'absolute', top: 60, right: 16,
     width: 110, height: 160, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000',
   },
   hiddenAudio: { width: 1, height: 1, position: 'absolute', top: 0, left: 0 },
-  controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingBottom: 60, gap: 16 },
-  controlsVideo: { position: 'absolute', bottom: 0, left: 0, right: 0 },
-  ctrlBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
-  ctrlBtnActive: { backgroundColor: 'rgba(255,255,255,0.35)' },
-  ctrlLabel: { color: '#E8F4F8', fontSize: 10, marginTop: 4 },
-  endBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
-  incomingControls: { alignItems: 'center', paddingBottom: 60, width: '100%' },
+
+  // Video call top-right icon stack
+  videoTopRight: {
+    position: 'absolute',
+    top: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44,
+    right: 16,
+    gap: 12,
+    zIndex: 2,
+  },
+  videoIconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(13,27,42,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  // Voice call bottom card
+  voiceControlsCard: {
+    backgroundColor: 'rgba(13,27,42,0.95)',
+    borderRadius: 24,
+    marginHorizontal: 12,
+    marginBottom: 32,
+    padding: 20,
+    paddingBottom: 24,
+  },
+  ctrlRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  ctrlItem: { alignItems: 'center', gap: 6 },
+  ctrlBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  ctrlBtnActive: { backgroundColor: 'rgba(255,255,255,0.3)' },
+  ctrlLabel: { color: '#4a7fa5', fontSize: 11, marginTop: 2 },
+  endBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#c62828',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  // Incoming call controls
+  incomingControls: { alignItems: 'center', paddingVertical: 16, width: '100%' },
   swipeHint: { color: 'rgba(232,244,248,0.6)', fontSize: 14, marginBottom: 24, letterSpacing: 1 },
   incomingBtns: { flexDirection: 'row', justifyContent: 'center', gap: 60, alignItems: 'center' },
   declineBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
   answerBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+
+  // Video call bottom pill bar
+  videoControlsBar: {
+    position: 'absolute',
+    bottom: 32,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    backgroundColor: 'rgba(13,27,42,0.9)',
+    borderRadius: 40,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  videoCtrlBtn: {
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+  },
+  videoEndBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#c62828',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
 });

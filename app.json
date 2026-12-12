@@ -58,6 +58,9 @@
       "expo-av"
     ],
     "extra": {
+      "eas": {
+        "projectId": "howfar-messenger"
+      },
       "FIREBASE_API_KEY": "AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE",
       "FIREBASE_AUTH_DOMAIN": "ja-messenger-a4d4b.firebaseapp.com",
       "FIREBASE_PROJECT_ID": "ja-messenger-a4d4b",
