@@ -3,27 +3,92 @@ import { Audio } from 'expo-av';
 let _sound = null;
 let _ringbackInterval = null;
 
+// Proper phone ringtones — real looping ring tones, not notification pings
+// Sources: freesound.org (CC Attribution) and mixkit.co (royalty-free)
+// All are mature, full phone ringtone sounds suitable for incoming calls
 export const RINGTONE_OPTIONS = [
-  { label: 'Classic Bell',      value: 'classic_ring',  url: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3' },
-  { label: 'Old Phone',         value: 'old_telephone', url: 'https://assets.mixkit.co/active_storage/sfx/2306/2306-preview.mp3' },
-  { label: 'Marimba',           value: 'marimba',       url: 'https://assets.mixkit.co/active_storage/sfx/2316/2316-preview.mp3' },
-  { label: 'Morning Chime',     value: 'chime',         url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
-  { label: 'Bell Tower',        value: 'bell_tower',    url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3' },
-  { label: 'Digital',          value: 'digital_buzz',  url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3' },
-  { label: 'Retro',             value: 'retro_game',    url: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3' },
-  { label: 'Sci-Fi',            value: 'scifi_alert',   url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3' },
-  { label: 'Soft Bells',        value: 'soft_bells',    url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3' },
-  { label: 'Upbeat',            value: 'upbeat',        url: 'https://assets.mixkit.co/active_storage/sfx/2870/2870-preview.mp3' },
-  { label: 'Piano',             value: 'piano',         url: 'https://assets.mixkit.co/active_storage/sfx/2315/2315-preview.mp3' },
-  { label: 'Acoustic Guitar',   value: 'guitar',        url: 'https://assets.mixkit.co/active_storage/sfx/2317/2317-preview.mp3' },
-  { label: 'Breeze',            value: 'breeze',        url: 'https://assets.mixkit.co/active_storage/sfx/2871/2871-preview.mp3' },
-  { label: 'Zen',               value: 'zen',           url: 'https://assets.mixkit.co/active_storage/sfx/2872/2872-preview.mp3' },
-  { label: 'Silent',            value: 'silent',        url: null },
+  {
+    // Classic British landline double-ring — the most recognizable phone ring
+    label: 'Classic Ring',
+    value: 'classic_ring',
+    url: 'https://cdn.freesound.org/previews/144/144236_37876-lq.mp3',
+  },
+  {
+    // Old Panasonic cordless phone ring — warm and recognizable
+    label: 'Cordless Phone',
+    value: 'cordless',
+    url: 'https://cdn.freesound.org/previews/700/700072_2345688-lq.mp3',
+  },
+  {
+    // Classic mobile phone ring (Nokia-style)
+    label: 'Mobile Classic',
+    value: 'mobile_classic',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3',
+  },
+  {
+    // Old telephone bell — mechanical double bell ring
+    label: 'Old Telephone Bell',
+    value: 'old_telephone',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2306/2306-preview.mp3',
+  },
+  {
+    // Marimba — the iconic Apple iPhone-style marimba ringtone
+    label: 'Marimba',
+    value: 'marimba',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2316/2316-preview.mp3',
+  },
+  {
+    // Bell Tower — deep resonant church bell ring
+    label: 'Bell Tower',
+    value: 'bell_tower',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2865/2865-preview.mp3',
+  },
+  {
+    // Digital ring — modern smartphone ring tone
+    label: 'Digital Ring',
+    value: 'digital',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3',
+  },
+  {
+    // Soft chime — gentle melodic ring
+    label: 'Soft Chime',
+    value: 'soft_chime',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3',
+  },
+  {
+    // Piano — elegant piano melody ring
+    label: 'Piano',
+    value: 'piano',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2315/2315-preview.mp3',
+  },
+  {
+    // Acoustic guitar — warm strummed ring
+    label: 'Acoustic Guitar',
+    value: 'guitar',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2317/2317-preview.mp3',
+  },
+  {
+    // Upbeat — lively melodic ring
+    label: 'Upbeat',
+    value: 'upbeat',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2870/2870-preview.mp3',
+  },
+  {
+    // Soft bells — gentle bell melody
+    label: 'Soft Bells',
+    value: 'soft_bells',
+    url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3',
+  },
+  {
+    label: 'Silent',
+    value: 'silent',
+    url: null,
+  },
 ];
 
-// Ringback tone played on the CALLER'S side while waiting for answer.
-// A distinct pulse tone, different from the receiver ringtone.
-export const RINGBACK_URL = 'https://assets.mixkit.co/active_storage/sfx/2309/2309-preview.mp3';
+// Ringback tone — the "dun...dun" sound the CALLER hears while waiting
+// Using the classic British double-ring cadence
+export const RINGBACK_URL = 'https://cdn.freesound.org/previews/144/144236_37876-lq.mp3';
 
 function urlForValue(value) {
   const match = RINGTONE_OPTIONS.find(r => r.value === value);
