@@ -25,7 +25,7 @@ const RTCIceCandidate = WebRTC.RTCIceCandidate
 const mediaDevices = WebRTC.mediaDevices
   || (typeof navigator !== 'undefined' && navigator.mediaDevices);
 
-const METERED_TURN_URL = 'https://9jamessenger.metered.live/api/v1/turn/credentials?apiKey=vsl842MrogMnE-JPF1jQsluy6WaZtioEG6sAyTvC5yMYiPaP';
+const METERED_TURN_URL = 'https://9jamessenger.metered.live/api/v1/turn/credentials?apiKey=f0b49c4612253f873ff682834f93bd27be91';
 
 export async function setCallAudioMode() {
   try {
@@ -46,24 +46,20 @@ let meteredIceServers = null;
 
 async function getIceServers() {
   if (!meteredIceServers) {
+    // Start with Google STUN only as fallback — no unreliable public TURN
     const servers = [
       { urls: 'stun:stun.l.google.com:19302' },
-      {
-        urls: [
-          'turn:openrelay.metered.live:80',
-          'turn:openrelay.metered.live:443',
-          'turns:openrelay.metered.live:443?transport=tcp',
-        ],
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
+      { urls: 'stun:stun1.l.google.com:19302' },
     ];
     try {
+      // Fetch fresh TURN credentials from Metered (active account, $30 balance)
       const res = await fetch(METERED_TURN_URL);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data?.iceServers)) {
-          servers.push(...data.iceServers);
+        // Metered returns array directly or { iceServers: [...] }
+        const iceList = Array.isArray(data) ? data : data?.iceServers;
+        if (Array.isArray(iceList) && iceList.length > 0) {
+          servers.push(...iceList);
         }
       }
     } catch (_) {}
@@ -140,6 +136,7 @@ async function acquireLocalStream(callType) {
 }
 
 export async function startCall(callId, callerId, callerName, calleeId, callType, callbacks = {}) {
+  meteredIceServers = null; // reset so fresh TURN credentials are fetched each call
   pc = await createPeer(callbacks);
 
   const stream = await acquireLocalStream(callType);

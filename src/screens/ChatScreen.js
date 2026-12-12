@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
-  Alert, Linking, Image, ImageBackground, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState,
+  Alert, Linking, Image, ImageBackground, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState, Share,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +11,6 @@ import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
-import * as Sharing from 'expo-sharing';
 import UnicodeText from '../i18n/UnicodeText';
 import {
   doc, updateDoc, getDoc, onSnapshot, serverTimestamp, arrayUnion, arrayRemove,
@@ -636,7 +635,7 @@ export default function ChatScreen({ navigation, route }) {
       const content = lines.join('\n');
       const filePath = FileSystem.documentDirectory + 'howfar_chat_export.txt';
       await FileSystem.writeAsStringAsync(filePath, content, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(filePath);
+      await Share.share({ title: 'Chat Export', url: filePath, message: content.slice(0, 500) });
     } catch (err) {
       Alert.alert('Export failed', err.message || 'Could not export chat');
     }
