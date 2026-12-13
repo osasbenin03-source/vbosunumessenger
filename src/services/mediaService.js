@@ -1,9 +1,33 @@
-import * as FileSystem from 'expo-file-system';
-import Constants from 'expo-constants';
+/**
+ * mediaService.js — Telegram-powered media storage
+ *
+ * Uses Telegram Bot API as a free, unlimited storage backend.
+ * Files are sent to a private Telegram channel and the returned
+ * file_id is used to generate a public CDN download URL.
+ *
+ * FREE FOREVER: No credit card, no storage quota, no bandwidth fees.
+ * Supports files up to 2GB each (images, video, audio, documents).
+ *
+ * Setup:
+ *   1. Go to t.me/BotFather → /newbot → copy the Bot Token
+ *   2. Create a private Telegram channel
+ *   3. Add your bot as an admin of that channel
+ *   4. Get the Channel ID (send a message to the channel then check
+ *      https://api.telegram.org/bot<TOKEN>/getUpdates — look for "chat":{"id":...})
+ *   5. Replace TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID below
+ */
 
-const SUPABASE_URL = Constants.expoConfig?.extra?.SUPABASE_URL || 'https://aosptzlgfwjrqmeizvif.supabase.co';
-const SUPABASE_ANON_KEY = Constants.expoConfig?.extra?.SUPABASE_ANON_KEY || 'sb_publishable_xIfu2Udz2lhalstVc9a5BA_Qp72gP69';
-const BUCKET = 'media';
+import * as FileSystem from 'expo-file-system';
+
+// ── Configuration ─────────────────────────────────────────────────────────
+// Replace these with your actual values from BotFather and your channel
+const TELEGRAM_BOT_TOKEN = 'YOUR_BOT_TOKEN_HERE';
+const TELEGRAM_CHANNEL_ID = 'YOUR_CHANNEL_ID_HERE'; // e.g. -1001234567890
+
+const TELEGRAM_API = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}`;
+const TELEGRAM_FILE_API = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}`;
+
+// ── Helpers ────────────────────────────────────────────────────────────────
 
 function getExtension(uri, type) {
   const cleanUri = String(uri || '').split('?')[0];
@@ -15,63 +39,133 @@ function getExtension(uri, type) {
   return 'bin';
 }
 
-export async function uploadMedia(uri, type, folder = 'general', fileName = null) {
-  // On Android, ImagePicker/DocumentPicker return content:// URIs.
-  // FileSystem.uploadAsync needs a file:// URI — copy to cache first.
-  let fileUri = uri;
+/**
+ * Copy content:// URI to cache (Android only).
+ * Telegram upload needs a file:// path.
+ */
+async function resolveUri(uri, type, fileName) {
   if (uri && uri.startsWith('content://')) {
     try {
       const ext = getExtension(fileName || uri, type);
-      const dest = `${FileSystem.cacheDirectory}upload_${Date.now()}.${ext}`;
+      const dest = `${FileSystem.cacheDirectory}tg_upload_${Date.now()}.${ext}`;
       await FileSystem.copyAsync({ from: uri, to: dest });
-      fileUri = dest;
-    } catch (copyErr) {
-      console.warn('[media] content:// copy failed, trying original URI:', copyErr?.message);
-    }
+      return dest;
+    } catch (_) {}
+  }
+  return uri;
+}
+
+/**
+ * Get a public download URL from a Telegram file_id.
+ * Step 1: getFile → get file_path
+ * Step 2: build CDN URL
+ */
+async function getPublicUrl(fileId) {
+  const res = await fetch(`${TELEGRAM_API}/getFile?file_id=${fileId}`);
+  const json = await res.json();
+  if (!json.ok || !json.result?.file_path) {
+    throw new Error('Telegram getFile failed: ' + JSON.stringify(json));
+  }
+  return `${TELEGRAM_FILE_API}/${json.result.file_path}`;
+}
+
+/**
+ * Upload a file to Telegram and return a public CDN URL.
+ *
+ * Telegram Bot API methods used by type:
+ *   image/gif  → sendPhoto  (up to 10MB compressed, 50MB uncompressed)
+ *   video      → sendVideo  (up to 2GB)
+ *   audio/voice→ sendAudio / sendVoice (up to 2GB)
+ *   document   → sendDocument (up to 2GB, any type)
+ */
+export async function uploadMedia(uri, type, folder = 'general', fileName = null) {
+  if (!TELEGRAM_BOT_TOKEN || TELEGRAM_BOT_TOKEN === 'YOUR_BOT_TOKEN_HERE') {
+    throw new Error(
+      'Telegram Bot Token not configured. ' +
+      'Open src/services/mediaService.js and set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID.'
+    );
   }
 
-  // Verify the file exists before attempting upload
+  // Resolve URI
+  const fileUri = await resolveUri(uri, type, fileName);
+
+  // Verify file exists
   const info = await FileSystem.getInfoAsync(fileUri);
   if (!info.exists) throw new Error('File not found: ' + fileUri);
 
   const ext = getExtension(fileName || fileUri, type);
-  const filename = `${folder}/${Date.now()}.${ext}`;
+  const uploadFileName = fileName || `${folder}_${Date.now()}.${ext}`;
 
-  // URL format: .../storage/v1/object/<bucket>/<filename>
-  const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${filename}`;
-  // Public URL format: .../storage/v1/object/public/<bucket>/<filename>
-  const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${filename}`;
-
-  let contentType;
-  if (type === 'audio') {
-    contentType = 'audio/m4a';
-  } else if (type === 'image') {
-    // Detect from extension
-    if (ext === 'png') contentType = 'image/png';
-    else if (ext === 'gif') contentType = 'image/gif';
-    else if (ext === 'webp') contentType = 'image/webp';
-    else contentType = 'image/jpeg';
+  // Choose Telegram method and field name based on type
+  let method, fieldName, mimeType;
+  if (type === 'image') {
+    // Use sendDocument for images to preserve quality (sendPhoto compresses)
+    method = 'sendDocument';
+    fieldName = 'document';
+    mimeType = ext === 'png' ? 'image/png'
+              : ext === 'gif' ? 'image/gif'
+              : ext === 'webp' ? 'image/webp'
+              : 'image/jpeg';
   } else if (type === 'video') {
-    contentType = 'video/mp4';
+    method = 'sendVideo';
+    fieldName = 'video';
+    mimeType = 'video/mp4';
+  } else if (type === 'audio' || type === 'voice') {
+    method = 'sendVoice';
+    fieldName = 'voice';
+    mimeType = 'audio/ogg';
   } else {
-    contentType = 'application/octet-stream';
+    // documents, any other type
+    method = 'sendDocument';
+    fieldName = 'document';
+    mimeType = 'application/octet-stream';
   }
+
+  // Upload using expo-file-system's uploadAsync (multipart/form-data)
+  const uploadUrl = `${TELEGRAM_API}/${method}`;
 
   const result = await FileSystem.uploadAsync(uploadUrl, fileUri, {
     httpMethod: 'POST',
-    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-    headers: {
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      apikey: SUPABASE_ANON_KEY,
-      'Content-Type': contentType,
-      'x-upsert': 'true',
-      'Cache-Control': 'no-cache',
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    fieldName,
+    mimeType,
+    parameters: {
+      chat_id: TELEGRAM_CHANNEL_ID,
     },
+    headers: {},
   });
 
   if (result.status >= 400) {
-    throw new Error(`Upload failed: HTTP ${result.status} — ${result.body || ''}`);
+    throw new Error(`Telegram upload failed: HTTP ${result.status} — ${result.body}`);
   }
 
+  let responseBody;
+  try {
+    responseBody = JSON.parse(result.body);
+  } catch (_) {
+    throw new Error('Telegram returned invalid JSON: ' + result.body);
+  }
+
+  if (!responseBody.ok) {
+    throw new Error('Telegram API error: ' + JSON.stringify(responseBody));
+  }
+
+  // Extract file_id from the response
+  const msg = responseBody.result;
+  let fileId;
+  if (type === 'image' || type === 'document') {
+    fileId = msg.document?.file_id || msg.photo?.[msg.photo.length - 1]?.file_id;
+  } else if (type === 'video') {
+    fileId = msg.video?.file_id;
+  } else if (type === 'audio' || type === 'voice') {
+    fileId = msg.voice?.file_id || msg.audio?.file_id;
+  }
+
+  if (!fileId) {
+    throw new Error('Could not extract file_id from Telegram response: ' + JSON.stringify(msg));
+  }
+
+  // Get public download URL
+  const publicUrl = await getPublicUrl(fileId);
   return publicUrl;
 }
