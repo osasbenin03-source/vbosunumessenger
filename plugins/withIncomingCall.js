@@ -22,35 +22,38 @@ import android.net.Uri
 import android.os.Build
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import expo.modules.notifications.service.ExpoFirebaseMessagingService
 
-class IncomingCallMessagingService : ExpoFirebaseMessagingService() {
+class IncomingCallMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    val data = remoteMessage.data
-    if (data["type"] != "incoming_call") {
-      super.onMessageReceived(remoteMessage)
-      return
-    }
+    val remoteData = remoteMessage.data
+    val type = remoteData["type"]
+    if (type != "incoming_call" && type != "group_call") return
 
-    val callId = data["callId"] ?: return
-    val callerName = data["callerName"] ?: "Incoming call"
-    val callerId = data["callerId"] ?: ""
-    val calleeId = data["calleeId"] ?: ""
-    val callType = data["callType"] ?: "voice"
+    val callId = remoteData["callId"] ?: return
+    val callerName = remoteData["callerName"] ?: "Incoming call"
+    val callerId = remoteData["callerId"] ?: ""
+    val calleeId = remoteData["calleeId"] ?: ""
+    val callType = remoteData["callType"] ?: "voice"
+    val scheme = if (type == "group_call") "group-call" else "call"
+
     val uri = Uri.parse(
-      "howfar://call?callId=" + Uri.encode(callId) +
+      "howfar://\$scheme?callId=" + Uri.encode(callId) +
         "&callerName=" + Uri.encode(callerName) +
         "&callerId=" + Uri.encode(callerId) +
         "&calleeId=" + Uri.encode(calleeId) +
-        "&callType=" + Uri.encode(callType)
+        "&callType=" + Uri.encode(callType) +
+        "&groupId=" + Uri.encode(remoteData["groupId"] ?: "") +
+        "&participants=" + Uri.encode(remoteData["participants"] ?: "")
     )
 
     val launchIntent = Intent(this, MainActivity::class.java).apply {
       action = Intent.ACTION_VIEW
-      data = uri
+      setData(uri)
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
+
     val fullScreenIntent = PendingIntent.getActivity(
       this,
       callId.hashCode(),
@@ -60,6 +63,7 @@ class IncomingCallMessagingService : ExpoFirebaseMessagingService() {
 
     val notificationManager = getSystemService(NotificationManager::class.java)
     val channelId = "calls"
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = NotificationChannel(
         channelId,
@@ -79,10 +83,12 @@ class IncomingCallMessagingService : ExpoFirebaseMessagingService() {
       notificationManager.createNotificationChannel(channel)
     }
 
+    val callTypeLabel = if (type == "group_call") "Group Call" else "Incoming Call"
+
     val notification = NotificationCompat.Builder(this, channelId)
       .setSmallIcon(android.R.drawable.sym_call_incoming)
-      .setContentTitle("Incoming Call")
-      .setContentText("$callerName is calling")
+      .setContentTitle(callTypeLabel)
+      .setContentText("\$callerName is calling")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -115,28 +121,34 @@ module.exports = function withIncomingCall(config) {
       mainActivity.$['android:turnScreenOn'] = 'true';
 
       const intentFilters = mainActivity['intent-filter'] || [];
-      if (!intentFilters.some(filter =>
-        filter?.data?.some(data => data?.$?.['android:scheme'] === 'howfar')
-      )) {
+      const hasHowfarFilter = intentFilters.some(filter =>
+        filter?.data?.some(d => d?.$?.['android:scheme'] === 'howfar')
+      );
+      if (!hasHowfarFilter) {
         intentFilters.push({
           action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
           category: [
             { $: { 'android:name': 'android.intent.category.DEFAULT' } },
             { $: { 'android:name': 'android.intent.category.BROWSABLE' } },
           ],
-          data: [{
-            $: {
-              'android:scheme': 'howfar',
-              'android:host': 'call',
-            },
-          }],
+          data: [
+            { $: { 'android:scheme': 'howfar', 'android:host': 'call' } },
+            { $: { 'android:scheme': 'howfar', 'android:host': 'group-call' } },
+          ],
         });
       }
       mainActivity['intent-filter'] = intentFilters;
     }
 
     const services = application?.service || [];
-    if (!services.some(service => service?.$?.['android:name'] === '.IncomingCallMessagingService')) {
+
+    // Remove ExpoFirebaseMessagingService so our service handles FCM exclusively
+    const expoServiceIndex = services.findIndex(s =>
+      s?.$?.['android:name'] === 'expo.modules.notifications.service.ExpoFirebaseMessagingService'
+    );
+    if (expoServiceIndex !== -1) services.splice(expoServiceIndex, 1);
+
+    if (!services.some(s => s?.$?.['android:name'] === '.IncomingCallMessagingService')) {
       services.push({
         $: {
           'android:name': '.IncomingCallMessagingService',
@@ -144,13 +156,13 @@ module.exports = function withIncomingCall(config) {
           'android:directBootAware': 'true',
         },
         'intent-filter': [{
-          $: { 'android:priority': '0' },
+          $: { 'android:priority': '1' },
           action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }],
         }],
       });
     }
-    if (application) application.service = services;
 
+    if (application) application.service = services;
     return modConfig;
   });
 
