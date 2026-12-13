@@ -3,8 +3,6 @@ import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Linking, Platform, StyleSheet, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import * as IntentLauncher from 'expo-intent-launcher';
-import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
@@ -37,18 +35,12 @@ async function requestAllPermissions() {
 
 async function requestFullScreenIntentPermission() {
   if (Platform.OS !== 'android' || Platform.Version < 34) return;
-
-  const requested = await AsyncStorage.getItem('fullScreenIntentRequested');
+  const requested = await AsyncStorage.getItem('fullScreenIntentRequested').catch(() => null);
   if (requested) return;
-
-  const packageName = Constants.expoConfig?.android?.package;
-  if (!packageName) return;
-
-  await IntentLauncher.startActivityAsync(
-    'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-    { data: `package:${packageName}` }
-  );
-  await AsyncStorage.setItem('fullScreenIntentRequested', 'true');
+  // Open system settings for full-screen intent permission using Linking
+  const pkg = 'com.obosa.vbosunum';
+  Linking.openURL(`android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT?package=${pkg}`).catch(() => {});
+  await AsyncStorage.setItem('fullScreenIntentRequested', 'true').catch(() => {});
 }
 
 export default function App() {

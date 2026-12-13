@@ -59,8 +59,7 @@
       "expo-document-picker",
       "expo-location",
       "expo-av",
-      "./plugins/withIncomingCall",
-      "expo-font"
+      "./plugins/withIncomingCall"
     ],
     "extra": {
       "eas": {
