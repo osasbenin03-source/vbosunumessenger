@@ -27,15 +27,15 @@ import com.google.firebase.messaging.FirebaseMessagingService
 
 class IncomingCallMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    val data = remoteMessage.data
-    val type = data["type"]
+    val remoteData = remoteMessage.data
+    val type = remoteData["type"]
     if (type != "incoming_call" && type != "group_call") return
 
-    val callId = data["callId"] ?: return
-    val callerName = data["callerName"] ?: "Incoming call"
-    val callerId = data["callerId"] ?: ""
-    val calleeId = data["calleeId"] ?: ""
-    val callType = data["callType"] ?: "voice"
+    val callId = remoteData["callId"] ?: return
+    val callerName = remoteData["callerName"] ?: "Incoming call"
+    val callerId = remoteData["callerId"] ?: ""
+    val calleeId = remoteData["calleeId"] ?: ""
+    val callType = remoteData["callType"] ?: "voice"
     val scheme = if (type == "group_call") "group-call" else "call"
     val uri = Uri.parse(
       "howfar://$scheme?callId=" + Uri.encode(callId) +
@@ -43,8 +43,8 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
         "&callerId=" + Uri.encode(callerId) +
         "&calleeId=" + Uri.encode(calleeId) +
         "&callType=" + Uri.encode(callType) +
-        "&groupId=" + Uri.encode(data["groupId"] ?: "") +
-        "&participants=" + Uri.encode(data["participants"] ?: "")
+        "&groupId=" + Uri.encode(remoteData["groupId"] ?: "") +
+        "&participants=" + Uri.encode(remoteData["participants"] ?: "")
     )
 
     val launchIntent = Intent(this, MainActivity::class.java).apply {

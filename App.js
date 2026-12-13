@@ -63,32 +63,33 @@ export default function App() {
         setTimeout(tryNavigate, 100);
       }
 
-      function navigateToGroupCall(data) {
-        let participants = [];
-        try {
-          participants = Array.isArray(data.participants)
-            ? data.participants
-            : JSON.parse(data.participants || '[]');
-        } catch (_) {}
+    };
+    tryNavigate();
+  }
 
-        let attempts = 0;
-        const tryNavigate = () => {
-          if (navigationRef.current) {
-            navigationRef.current.navigate('GroupCall', {
-              callId: data.callId,
-              groupId: data.groupId,
-              groupName: data.groupName || 'Group',
-              participants,
-              callerId: data.callerId,
-              callerName: data.callerName || 'Unknown',
-              isCallee: true,
-            });
-          } else if (attempts < 20) {
-            attempts += 1;
-            setTimeout(tryNavigate, 100);
-          }
-        };
-        tryNavigate();
+  function navigateToGroupCall(data) {
+    let participants = [];
+    try {
+      participants = Array.isArray(data.participants)
+        ? data.participants
+        : JSON.parse(data.participants || '[]');
+    } catch (_) {}
+
+    let attempts = 0;
+    const tryNavigate = () => {
+      if (navigationRef.current) {
+        navigationRef.current.navigate('GroupCall', {
+          callId: data.callId,
+          groupId: data.groupId,
+          groupName: data.groupName || 'Group',
+          participants,
+          callerId: data.callerId,
+          callerName: data.callerName || 'Unknown',
+          isCallee: true,
+        });
+      } else if (attempts < 20) {
+        attempts += 1;
+        setTimeout(tryNavigate, 100);
       }
     };
     tryNavigate();
