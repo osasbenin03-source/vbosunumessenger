@@ -32,7 +32,7 @@ const NOTIFICATION_TONE_OPTIONS = [
 
 export default function SettingsScreen({ navigation }) {
   const { user } = useAuth();
-  const { selectedLanguage, setLanguage, t } = useLanguage();
+  const { selectedLanguage, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const LANGUAGE_LIST = Object.entries(translations).map(([code, val]) => ({
     code, name: val.name, region: val.region || '',
@@ -339,7 +339,7 @@ export default function SettingsScreen({ navigation }) {
 
       {/* WhatsApp-style settings header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>{t('settings')}</Text>
+        <Text style={styles.headerTitle}>Settings</Text>
         <View style={styles.headerRight}>
           <TouchableOpacity style={{ padding: 8 }}>
             <Ionicons name="search-outline" size={22} color="#E8F4F8" />
@@ -435,7 +435,7 @@ export default function SettingsScreen({ navigation }) {
               <Text style={{ fontSize: 18 }}>🔑</Text>
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={styles.settingsRowTitle}>{t('account')}</Text>
+              <Text style={styles.settingsRowTitle}>Account</Text>
               <Text style={styles.settingsRowSub}>Security, change number</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
@@ -495,7 +495,7 @@ export default function SettingsScreen({ navigation }) {
               <Text style={{ fontSize: 18 }}>🌐</Text>
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={styles.settingsRowTitle}>{t('language')}</Text>
+              <Text style={styles.settingsRowTitle}>Language</Text>
               <Text style={styles.settingsRowSub}>{currentLangName}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
@@ -525,7 +525,7 @@ export default function SettingsScreen({ navigation }) {
               <Text style={{ fontSize: 18 }}>🎵</Text>
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={styles.settingsRowTitle}>{t('ringtone')}</Text>
+              <Text style={styles.settingsRowTitle}>Ringtone</Text>
               <Text style={styles.settingsRowSub}>{RINGTONE_OPTIONS.find(r => r.value === ringtone)?.label || ringtone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
@@ -566,7 +566,7 @@ export default function SettingsScreen({ navigation }) {
               <Ionicons name="notifications-outline" size={20} color="#fff" />
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={styles.settingsRowTitle}>{t('notificationTone')}</Text>
+              <Text style={styles.settingsRowTitle}>Notification tone</Text>
               <Text style={styles.settingsRowSub}>{NOTIFICATION_TONE_OPTIONS.find(r => r.value === notificationTone)?.label || notificationTone}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
@@ -577,7 +577,7 @@ export default function SettingsScreen({ navigation }) {
               <Text style={{ fontSize: 18 }}>ℹ️</Text>
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={styles.settingsRowTitle}>{t('about')} HowFar</Text>
+              <Text style={styles.settingsRowTitle}>About HowFar</Text>
               <Text style={styles.settingsRowSub}>Version {APP_VERSION} · by Obosa</Text>
             </View>
           </View>
@@ -590,7 +590,7 @@ export default function SettingsScreen({ navigation }) {
               <Ionicons name="log-out-outline" size={20} color="#fff" />
             </View>
             <View style={styles.settingsRowText}>
-              <Text style={[styles.settingsRowTitle, { color: '#c62828' }]}>{t('signOut')}</Text>
+              <Text style={[styles.settingsRowTitle, { color: '#c62828' }]}>Sign Out</Text>
             </View>
           </TouchableOpacity>
         </View>

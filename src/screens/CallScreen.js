@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import { Camera } from 'expo-camera';
 import * as Notifications from 'expo-notifications';
-import { startCall, answerCall, endCall, declineCall, cleanupCall, markCalleeJoined } from '../services/callService';
+import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../services/callService';
 import { useAuth } from '../hooks/useAuth';
 import { doc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
@@ -185,7 +185,6 @@ export default function CallScreen({ navigation, route }) {
 
       if (isCallee) {
         // Play ringtone and WAIT for user to tap Accept
-        markCalleeJoined(callId);
         let ring = 'classic_ring';
         try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
         playRingtone(ring).catch(() => {});

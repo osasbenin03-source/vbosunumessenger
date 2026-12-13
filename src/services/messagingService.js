@@ -1,10 +1,10 @@
 import {
   collection, doc, addDoc, getDoc, getDocs,
   query, where, orderBy, limit, onSnapshot,
-  serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion, arrayRemove,
+  serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { sendMessagePushNotification } from './notificationService';
+import { sendPushNotification, sendMessagePushNotification } from './notificationService';
 
 export async function createGroup(name, memberUids, creatorUid) {
   const participants = [creatorUid, ...memberUids.filter(u => u !== creatorUid)];
@@ -12,7 +12,6 @@ export async function createGroup(name, memberUids, creatorUid) {
     isGroup: true,
     groupName: name,
     participants,
-    admins: [creatorUid],
     createdBy: creatorUid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -26,35 +25,6 @@ export async function createGroup(name, memberUids, creatorUid) {
     createdAt: serverTimestamp(),
   });
   return chatRef.id;
-}
-
-export async function addGroupMember(chatId, uid) {
-  await updateDoc(doc(db, 'chats', chatId), {
-    participants: arrayUnion(uid),
-  });
-  await setDoc(doc(db, 'groups', chatId), {
-    members: arrayUnion(uid),
-  }, { merge: true });
-}
-
-export async function removeGroupMember(chatId, uid) {
-  await updateDoc(doc(db, 'chats', chatId), {
-    participants: arrayRemove(uid),
-    admins: arrayRemove(uid),
-  });
-  await setDoc(doc(db, 'groups', chatId), {
-    members: arrayRemove(uid),
-    admins: arrayRemove(uid),
-  }, { merge: true });
-}
-
-export async function makeGroupAdmin(chatId, uid) {
-  await updateDoc(doc(db, 'chats', chatId), {
-    admins: arrayUnion(uid),
-  });
-  await setDoc(doc(db, 'groups', chatId), {
-    admins: arrayUnion(uid),
-  }, { merge: true });
 }
 
 // Look up display names for a list of uids from publicProfiles/{uid}.
@@ -108,9 +78,6 @@ export async function sendMessage(chatId, {
   fileName = null,
   fileSize = null,
   mimeType = null,
-  gifUrl = null,
-  question = null,
-  options = null,
 }) {
   const batch = writeBatch(db);
 
@@ -128,9 +95,6 @@ export async function sendMessage(chatId, {
     fileName,
     fileSize,
     mimeType,
-    gifUrl,
-    question,
-    options,
     readBy: [senderId],
     createdAt: serverTimestamp(),
   };
@@ -165,7 +129,7 @@ export async function sendMessage(chatId, {
         try {
           const userSnap = await getDoc(doc(db, 'users', uid));
           // Prefer FCM token for direct V1 delivery (works when app is killed)
-          const pushToken = userSnap.data()?.fcmToken;
+          const pushToken = userSnap.data()?.fcmToken || userSnap.data()?.expoPushToken;
           if (pushToken) {
             // Fetch sender display name for the notification title
             let senderName = 'New message';

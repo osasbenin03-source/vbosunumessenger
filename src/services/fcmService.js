@@ -132,7 +132,7 @@ async function getAccessToken() {
  * @param {'calls'|'default'} channelId
  */
 export async function sendFCMV1Notification(fcmToken, title, body, data = {}, channelId = 'default') {
-  if (!fcmToken || fcmToken.startsWith('ExponentPushToken') || fcmToken.startsWith('ExpoPushToken')) return false;
+  if (!fcmToken || fcmToken.startsWith('ExponentPushToken')) return false;
 
   try {
     const token = await getAccessToken();
@@ -147,24 +147,22 @@ export async function sendFCMV1Notification(fcmToken, title, body, data = {}, ch
     const message = {
       message: {
         token: fcmToken,
+        notification: { title, body },
         data: dataStr,
         android: {
           priority: 'HIGH',
-          ...(isCall
-            ? { direct_boot_ok: true }
-            : {
-                notification: {
-                  channel_id: channelId,
-                  sound: 'default',
-                  priority: 'HIGH',
-                  visibility: 'PRIVATE',
-                  default_sound: true,
-                  default_vibrate_timings: true,
-                  notification_count: 1,
-                },
-              }),
+          notification: {
+            channel_id: channelId,
+            sound: 'default',
+            priority: isCall ? 'MAX' : 'HIGH',
+            visibility: isCall ? 'PUBLIC' : 'PRIVATE',
+            // For calls: show as full-screen intent (rings even on lock screen)
+            default_sound: true,
+            default_vibrate_timings: true,
+            notification_count: 1,
+          },
+          ...(isCall && { direct_boot_ok: true }),
         },
-        ...(!isCall && { notification: { title, body } }),
       },
     };
 

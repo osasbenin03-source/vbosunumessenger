@@ -16,9 +16,7 @@ import SettingsScreen from '../screens/SettingsScreen';
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupChatScreen from '../screens/GroupChatScreen';
 import CallHistoryScreen from '../screens/CallHistoryScreen';
-import GroupCallScreen from '../screens/GroupCallScreen';
 import { listenChatList } from '../services/messagingService';
-import { useLanguage } from '../i18n/LanguageContext';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -48,7 +46,6 @@ function GroupsStack() {
 
 function MainTabs({ user }) {
   const [totalUnread, setTotalUnread] = useState(0);
-  const { t } = useLanguage();
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -66,11 +63,6 @@ function MainTabs({ user }) {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarLabel: route.name === 'Chats' ? t('chats')
-          : route.name === 'Status' ? t('status')
-          : route.name === 'Groups' ? t('groups')
-          : route.name === 'Settings' ? t('settings')
-          : route.name,
         tabBarActiveTintColor: '#008751',
         tabBarInactiveTintColor: '#888',
         tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8f5ef' },
@@ -115,7 +107,6 @@ function MainStack({ user }) {
       <Stack.Screen name="GroupChat" component={GroupChatScreen} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="Call" component={CallScreen} />
-      <Stack.Screen name="GroupCall" component={GroupCallScreen} />
       <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
     </Stack.Navigator>
   );

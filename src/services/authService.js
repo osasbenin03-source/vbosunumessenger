@@ -1,18 +1,13 @@
-import { signInAnonymously, updateProfile } from 'firebase/auth';
+import { signInAnonymously, signOut as firebaseSignOut, updateProfile } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { registerForPushNotifications } from './notificationService';
-import { setAppSignedOut } from './authSession';
 
 export async function signIn(phoneNumber, displayName) {
   if (!phoneNumber?.trim()) throw new Error('Phone number is required');
   if (!displayName?.trim()) throw new Error('Display name is required');
 
-  let user = auth.currentUser;
-  if (!user?.isAnonymous) {
-    const credential = await signInAnonymously(auth);
-    user = credential.user;
-  }
+  const { user } = await signInAnonymously(auth);
 
   await updateProfile(user, { displayName: displayName.trim() });
 
@@ -44,7 +39,7 @@ export async function signOut() {
       lastSeen: serverTimestamp(),
     }, { merge: true });
   }
-  await setAppSignedOut(true);
+  return firebaseSignOut(auth);
 }
 
 export async function updateUserProfile({ displayName, photoURL, bio }) {

@@ -20,11 +20,6 @@ web-build/
 android/
 ios/
 
-# Large files — never commit APKs or builds to git
-*.apk
-*.aab
-pwa/*.apk
-
 # Metro
 .metro-health-check*
 

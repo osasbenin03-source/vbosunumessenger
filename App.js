@@ -1,8 +1,10 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Linking, Platform, StyleSheet, Alert } from 'react-native';
+import { Linking, Platform, StyleSheet } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import * as IntentLauncher from 'expo-intent-launcher';
+import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
@@ -17,15 +19,6 @@ import { LanguageProvider } from './src/i18n/LanguageContext';
 import { ThemeProvider } from './src/contexts/ThemeContext';
 
 async function requestAllPermissions() {
-  // Show explanation first, then request all permissions at once
-  await new Promise(resolve => {
-    Alert.alert(
-      'HowFar needs a few permissions',
-      '📞 Microphone — for voice and video calls\n📷 Camera — for video calls and sending photos\n🖼️ Gallery — for sending images and files\n📍 Location — for sharing your location in chat\n🔔 Notifications — to ring when someone calls or messages you',
-      [{ text: 'Allow All', onPress: resolve }],
-      { cancelable: false }
-    );
-  });
   await Audio.requestPermissionsAsync().catch(() => {});
   await ImagePicker.requestCameraPermissionsAsync().catch(() => {});
   await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
@@ -35,12 +28,18 @@ async function requestAllPermissions() {
 
 async function requestFullScreenIntentPermission() {
   if (Platform.OS !== 'android' || Platform.Version < 34) return;
-  const requested = await AsyncStorage.getItem('fullScreenIntentRequested').catch(() => null);
+
+  const requested = await AsyncStorage.getItem('fullScreenIntentRequested');
   if (requested) return;
-  // Open system settings for full-screen intent permission using Linking
-  const pkg = 'com.obosa.vbosunum';
-  Linking.openURL(`android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT?package=${pkg}`).catch(() => {});
-  await AsyncStorage.setItem('fullScreenIntentRequested', 'true').catch(() => {});
+
+  const packageName = Constants.expoConfig?.android?.package;
+  if (!packageName) return;
+
+  await IntentLauncher.startActivityAsync(
+    'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
+    { data: `package:${packageName}` }
+  );
+  await AsyncStorage.setItem('fullScreenIntentRequested', 'true');
 }
 
 export default function App() {
@@ -55,35 +54,6 @@ export default function App() {
           callType: data.callType || 'voice',
           callerId: data.callerId,
           calleeId: data.calleeId,
-          callerName: data.callerName || 'Unknown',
-          isCallee: true,
-        });
-      } else if (attempts < 20) {
-        attempts += 1;
-        setTimeout(tryNavigate, 100);
-      }
-
-    };
-    tryNavigate();
-  }
-
-  function navigateToGroupCall(data) {
-    let participants = [];
-    try {
-      participants = Array.isArray(data.participants)
-        ? data.participants
-        : JSON.parse(data.participants || '[]');
-    } catch (_) {}
-
-    let attempts = 0;
-    const tryNavigate = () => {
-      if (navigationRef.current) {
-        navigationRef.current.navigate('GroupCall', {
-          callId: data.callId,
-          groupId: data.groupId,
-          groupName: data.groupName || 'Group',
-          participants,
-          callerId: data.callerId,
           callerName: data.callerName || 'Unknown',
           isCallee: true,
         });
@@ -157,8 +127,6 @@ export default function App() {
 
       if (data.type === 'incoming_call') {
         navigateToIncomingCall(data);
-      } else if (data.type === 'group_call') {
-        navigateToGroupCall(data);
       } else if (data.type === 'message') {
         if (data.chatId && data.chatName && navigationRef.current) {
           navigationRef.current.navigate('Chat', {
@@ -184,18 +152,14 @@ export default function App() {
       if (!url) return;
       try {
         const parsed = new URL(url);
-        if (parsed.protocol !== 'howfar:' || !['call', 'group-call'].includes(parsed.hostname)) return;
-        const data = {
+        if (parsed.protocol !== 'howfar:' || parsed.hostname !== 'call') return;
+        navigateToIncomingCall({
           callId: parsed.searchParams.get('callId'),
           callType: parsed.searchParams.get('callType'),
           callerId: parsed.searchParams.get('callerId'),
           calleeId: parsed.searchParams.get('calleeId'),
           callerName: parsed.searchParams.get('callerName'),
-          groupId: parsed.searchParams.get('groupId'),
-          participants: parsed.searchParams.get('participants'),
-        };
-        if (parsed.hostname === 'group-call') navigateToGroupCall(data);
-        else navigateToIncomingCall(data);
+        });
       } catch (_) {}
     };
 
@@ -220,8 +184,6 @@ export default function App() {
           callerName: data.callerName || 'Unknown',
           isCallee: true,
         });
-      } else if (data?.type === 'group_call') {
-        navigateToGroupCall(data);
       }
     });
 

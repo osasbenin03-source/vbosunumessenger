@@ -5,7 +5,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { Video, ResizeMode } from 'expo-av';
 import {
   collection, addDoc, query, where, orderBy, onSnapshot,
   serverTimestamp, Timestamp, updateDoc, doc, getDoc, arrayUnion,
@@ -15,7 +14,6 @@ import { uploadMedia } from '../services/mediaService';
 import { getOrCreateChat, sendMessage } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import TransliteratingInput from '../i18n/TransliteratingInput';
-import { getPhonebookMap } from '../services/contactsService';
 
 // ─── Midnight Blue palette ────────────────────────────────────────────────────
 const C = {
@@ -38,7 +36,6 @@ export default function StatusScreen({ navigation }) {
   const [myStatuses, setMyStatuses]   = useState([]);
   const [composing, setComposing]     = useState(false);
   const [statusText, setStatusText]   = useState('');
-  const [selectedStatus, setSelectedStatus] = useState(null);
 
   // Reply modal state
   const [replyTarget, setReplyTarget] = useState(null); // { id, uid, displayName }
@@ -56,8 +53,6 @@ export default function StatusScreen({ navigation }) {
     );
     return onSnapshot(q, async snap => {
       const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      const phonebook = await getPhonebookMap();
-      const contactPhones = new Set(Object.keys(phonebook));
 
       // Privacy filter: if poster has statusPrivacy == 'private', only show to themselves
       // TODO: extend to full contacts check (fetch current user's contacts list)
@@ -65,11 +60,6 @@ export default function StatusScreen({ navigation }) {
         all.map(async s => {
           if (s.uid === user.uid) return s; // always show own statuses
           try {
-            const profileSnap = await getDoc(doc(db, 'publicProfiles', s.uid));
-            const profile = profileSnap.exists() ? profileSnap.data() : null;
-            if (!profile?.phoneNumber || !contactPhones.has(profile.phoneNumber)) {
-              return null;
-            }
             const userSnap = await getDoc(doc(db, 'users', s.uid));
             if (userSnap.exists() && userSnap.data().statusPrivacy === 'private') {
               return null; // hidden from others
@@ -93,11 +83,6 @@ export default function StatusScreen({ navigation }) {
         viewedBy: arrayUnion(user.uid),
       });
     } catch (_) {}
-  }
-
-  function openStatus(statusItem) {
-    setSelectedStatus(statusItem);
-    if (statusItem.uid !== user?.uid) markViewed(statusItem.id);
   }
 
   // ── Show viewers list ───────────────────────────────────────────────────────
@@ -247,7 +232,7 @@ export default function StatusScreen({ navigation }) {
         key={s.id}
         style={styles.statusItem}
         activeOpacity={0.75}
-        onPress={() => openStatus(s)}
+        onPress={() => { if (!isMine) markViewed(s.id); }}
       >
         <View style={styles.statusAvatar}>
           <Text style={styles.statusAvatarText}>
@@ -402,61 +387,6 @@ export default function StatusScreen({ navigation }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
-      <Modal
-        visible={!!selectedStatus}
-        animationType="fade"
-        onRequestClose={() => setSelectedStatus(null)}
-      >
-        <View style={styles.viewer}>
-          {selectedStatus?.type === 'text' && (
-            <View style={styles.textStatus}>
-              <Text style={styles.textStatusText}>{selectedStatus.text}</Text>
-            </View>
-          )}
-          {selectedStatus?.type === 'image' && selectedStatus?.mediaUrl && (
-            <Image
-              source={{ uri: selectedStatus.mediaUrl }}
-              style={styles.statusMedia}
-              resizeMode="contain"
-            />
-          )}
-          {selectedStatus?.type === 'video' && selectedStatus?.mediaUrl && (
-            <Video
-              source={{ uri: selectedStatus.mediaUrl }}
-              style={styles.statusMedia}
-              resizeMode={ResizeMode.CONTAIN}
-              useNativeControls
-              shouldPlay
-            />
-          )}
-          <View style={styles.viewerHeader}>
-            <TouchableOpacity onPress={() => setSelectedStatus(null)} style={styles.viewerClose}>
-              <Ionicons name="close" size={26} color="#fff" />
-            </TouchableOpacity>
-            <View style={styles.viewerNameBox}>
-              <Text style={styles.viewerName}>{selectedStatus?.displayName}</Text>
-              <Text style={styles.viewerHint}>Status</Text>
-            </View>
-          </View>
-          {selectedStatus?.uid !== user?.uid && (
-            <TouchableOpacity
-              style={styles.viewerReply}
-              onPress={() => {
-                setReplyTarget({
-                  id: selectedStatus.id,
-                  uid: selectedStatus.uid,
-                  displayName: selectedStatus.displayName,
-                });
-                setSelectedStatus(null);
-              }}
-            >
-              <Ionicons name="arrow-undo-outline" size={20} color="#fff" />
-              <Text style={styles.viewerReplyText}>Reply</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -587,71 +517,5 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: 16,
     marginTop: 12,
-  },
-  viewer: {
-    flex: 1,
-    backgroundColor: '#000',
-    justifyContent: 'center',
-  },
-  statusMedia: {
-    width: '100%',
-    height: '100%',
-  },
-  textStatus: {
-    flex: 1,
-    backgroundColor: C.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 32,
-  },
-  textStatusText: {
-    color: '#fff',
-    fontSize: 28,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  viewerHeader: {
-    position: 'absolute',
-    top: 50,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  viewerClose: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  viewerNameBox: {
-    marginLeft: 12,
-  },
-  viewerName: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  viewerHint: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
-  },
-  viewerReply: {
-    position: 'absolute',
-    bottom: 38,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: C.accent,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 24,
-  },
-  viewerReplyText: {
-    color: '#fff',
-    fontWeight: '600',
   },
 });

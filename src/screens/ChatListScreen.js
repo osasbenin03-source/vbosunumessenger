@@ -368,7 +368,7 @@ export default function ChatListScreen({ navigation }) {
           <TouchableOpacity
             style={styles.headerIconBtn}
             onPress={() => Alert.alert('Menu', '', [
-              { text: t('createGroup'), onPress: () => navigation.navigate('Contacts') },
+              { text: 'New group', onPress: () => navigation.navigate('Contacts') },
               { text: 'Archived chats', onPress: () => setShowArchived(true) },
               { text: 'Settings', onPress: () => navigation.navigate('Settings') },
               { text: 'Cancel', style: 'cancel' },
@@ -385,7 +385,7 @@ export default function ChatListScreen({ navigation }) {
         <TextInput
           ref={searchRef}
           style={styles.searchInput}
-          placeholder={t('search')}
+          placeholder="Search"
           value={search}
           onChangeText={setSearch}
           placeholderTextColor="#4a7fa5"

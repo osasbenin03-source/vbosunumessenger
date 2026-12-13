@@ -1,5 +1,7 @@
 /**
- * Notification service using native FCM V1.
+ * Notification service using FCM V1 directly.
+ * No Expo push relay — sends straight to Google FCM.
+ * Works when app is completely killed on Android.
  */
 
 import * as Notifications from 'expo-notifications';
@@ -35,7 +37,8 @@ export async function registerNotificationCategories() {
 
 /**
  * Register device for push notifications.
- * Saves the native FCM token to Firestore.
+ * Saves the native FCM token (not Expo token) to Firestore.
+ * The native FCM token is what FCM V1 needs.
  */
 export async function registerForPushNotifications(uid) {
   if (!uid) return null;
@@ -75,8 +78,8 @@ export async function registerForPushNotifications(uid) {
 
     await registerNotificationCategories();
 
+    // Get native FCM device token — this is what FCM V1 uses directly
     let fcmToken = null;
-
     try {
       const native = await Notifications.getDevicePushTokenAsync();
       fcmToken = native?.data || null;
@@ -95,7 +98,7 @@ export async function registerForPushNotifications(uid) {
 }
 
 /**
- * Send a message notification through direct FCM V1.
+ * Send a message notification via FCM V1.
  */
 export async function sendMessagePushNotification(fcmToken, senderName, messageText, data = {}) {
   try {
@@ -108,18 +111,26 @@ export async function sendMessagePushNotification(fcmToken, senderName, messageT
   const title = senderName || 'New message';
   const body = messageText ? String(messageText).substring(0, 60) : 'New message';
 
-  const payload = {
+  const sent = await sendFCMV1Notification(fcmToken, title, body, {
     ...data,
     type: 'message',
     categoryIdentifier: 'message',
-  };
-  const sent = await sendFCMV1Notification(fcmToken, title, body, payload, 'default');
+  }, 'default');
 
-  if (!sent) console.warn('[notifications] message push failed');
+  if (!sent) {
+    // Fallback: schedule local notification (only works if app is in background, not killed)
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: { title, body, data: { ...data, type: 'message' }, sound: 'default' },
+        trigger: null,
+      });
+    } catch (_) {}
+  }
 }
 
 /**
- * Send a call notification through direct FCM V1.
+ * Send a call notification via FCM V1.
+ * Uses HIGH priority so Android wakes the device even when killed.
  */
 export async function sendCallPushNotification(fcmToken, title, body, data = {}) {
   try {
@@ -129,13 +140,10 @@ export async function sendCallPushNotification(fcmToken, title, body, data = {})
 
   if (!fcmToken) return;
 
-  const payload = {
+  await sendFCMV1Notification(fcmToken, title, body, {
     ...data,
-    type: data.type || 'incoming_call',
-  };
-  const sent = await sendFCMV1Notification(fcmToken, title, body, payload, 'calls');
-
-  if (!sent) console.warn('[notifications] call push failed');
+    type: 'incoming_call',
+  }, 'calls');
 }
 
 /**
