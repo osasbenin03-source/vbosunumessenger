@@ -24,7 +24,7 @@ export function normalizePhone(raw) {
 // Build a phoneNumber -> saved contact name map from the device phone book.
 // Cached after the first successful read.
 let phonebookMapPromise = null;
-async function getPhonebookMap() {
+export async function getPhonebookMap() {
   if (phonebookMapPromise) return phonebookMapPromise;
   phonebookMapPromise = (async () => {
     try {

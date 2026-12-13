@@ -38,6 +38,9 @@ const translations = {
       groupName: 'Group Name',
       selectMembers: 'Select Members',
       create: 'Create',
+      noGroups: 'No groups yet',
+      startGroup: 'Tap + to create a group',
+      searchMembers: 'Search members by name or number...',
     },
   },
   yo: {
@@ -69,6 +72,9 @@ const translations = {
       groupName: 'Orukọ Ẹgbẹ',
       selectMembers: 'Yan Awọn Ọmọ Ẹgbẹ',
       create: 'Ṣẹda',
+      noGroups: 'Ko si awọn ẹgbẹ sibẹ',
+      startGroup: 'Tẹ + lati ṣẹda ẹgbẹ',
+      searchMembers: 'Wa awọn ọmọ ẹgbẹ nipa orukọ tabi nọmba...',
     },
   },
   ha: {
@@ -100,6 +106,9 @@ const translations = {
       groupName: 'Sunan Ƙungiya',
       selectMembers: 'Zaɓi Mambobi',
       create: 'Ƙirƙira',
+      noGroups: 'Babu ƙungiyoyi tukuna',
+      startGroup: 'Danna + don ƙirƙirar ƙungiya',
+      searchMembers: 'Nemi memba ta suna ko lamba...',
     },
   },
   ig: {
@@ -131,6 +140,9 @@ const translations = {
       groupName: 'Aha Otu',
       selectMembers: 'Họrọ Ndị Otu',
       create: 'Mepụta',
+      noGroups: 'Enweghị otu ka ugbu a',
+      startGroup: 'Pịa + iji mepụta otu',
+      searchMembers: 'Chọọ ndị otu site na aha ma ọ bụ nọmba...',
     },
   },
   sw: {

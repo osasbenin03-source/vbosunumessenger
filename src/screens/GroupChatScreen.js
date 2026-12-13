@@ -10,9 +10,13 @@ import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
-import { getDoc, doc, updateDoc, arrayRemove, arrayUnion } from 'firebase/firestore';
+import { getDoc, doc, updateDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { listenMessages, sendMessage, markAsRead, getParticipantNames, listenChatList } from '../services/messagingService';
+import {
+  listenMessages, sendMessage, markAsRead, getParticipantNames,
+  listenChatList, addGroupMember, removeGroupMember, makeGroupAdmin,
+} from '../services/messagingService';
+import { searchContacts } from '../services/contactsService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -24,7 +28,7 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 export default function GroupChatScreen({ navigation, route }) {
   const { chatId, chatName } = route.params || {};
   const { user } = useAuth();
-  const { locale } = useLanguage();
+  const { locale, t } = useLanguage();
 
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -33,6 +37,10 @@ export default function GroupChatScreen({ navigation, route }) {
   const [recSeconds, setRecSeconds] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [memberResults, setMemberResults] = useState([]);
+  const [addingMember, setAddingMember] = useState(false);
   const [memberNames, setMemberNames] = useState({});
   const [participants, setParticipants] = useState([]);
   const flatRef = useRef(null);
@@ -119,6 +127,21 @@ export default function GroupChatScreen({ navigation, route }) {
       if (val) setFontSize(parseInt(val, 10));
     }).catch(() => {});
   }, [chatId]);
+
+  useEffect(() => {
+    if (!showAddMember || !memberQuery.trim()) {
+      setMemberResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchContacts(memberQuery.trim(), user?.uid)
+        .then(results => setMemberResults(
+          results.filter(result => !participants.includes(result.uid))
+        ))
+        .catch(() => setMemberResults([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [showAddMember, memberQuery, user?.uid, participants]);
 
   // Listen for chat list (forward picker)
   useEffect(() => {
@@ -484,16 +507,38 @@ export default function GroupChatScreen({ navigation, route }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive', onPress: () => {
-          updateDoc(doc(db, 'chats', chatId), { participants: arrayRemove(uid) }).catch(() => {});
-          setParticipants(prev => prev.filter(p => p !== uid));
+          removeGroupMember(chatId, uid)
+            .then(() => setParticipants(prev => prev.filter(p => p !== uid)))
+            .catch(() => Alert.alert('Error', 'Could not remove member'));
         },
       },
     ]);
   }
 
   function handleMakeAdmin(uid) {
-    updateDoc(doc(db, 'chats', chatId), { admins: arrayUnion(uid) }).catch(() => {});
-    setAdmins(prev => [...prev, uid]);
+    makeGroupAdmin(chatId, uid)
+      .then(() => setAdmins(prev => prev.includes(uid) ? prev : [...prev, uid]))
+      .catch(() => Alert.alert('Error', 'Could not make member admin'));
+  }
+
+  async function handleAddMember(contact) {
+    if (!contact?.uid || addingMember) return;
+    setAddingMember(true);
+    try {
+      await addGroupMember(chatId, contact.uid);
+      setParticipants(prev => prev.includes(contact.uid) ? prev : [...prev, contact.uid]);
+      setMemberNames(prev => ({
+        ...prev,
+        [contact.uid]: contact.contactName || contact.displayName || contact.phoneNumber || contact.uid,
+      }));
+      setMemberQuery('');
+      setMemberResults([]);
+      setShowAddMember(false);
+    } catch (_) {
+      Alert.alert('Error', 'Could not add member');
+    } finally {
+      setAddingMember(false);
+    }
   }
 
   // ── Group description save ────────────────────────────────────────────────
@@ -809,7 +854,14 @@ export default function GroupChatScreen({ navigation, route }) {
 
         <TouchableOpacity
           style={{ marginLeft: 8, padding: 6 }}
-          onPress={() => Alert.alert('Group Calls', 'Group calls coming soon')}
+          onPress={() => navigation.navigate('GroupCall', {
+            groupId: chatId,
+            groupName: chatName || 'Group',
+            participants,
+            callerId: user?.uid,
+            callerName: user?.displayName || 'User',
+            isCallee: false,
+          })}
         >
           <Ionicons name="call-outline" size={22} color="#E8F4F8" />
         </TouchableOpacity>
@@ -904,11 +956,12 @@ export default function GroupChatScreen({ navigation, route }) {
         </TouchableOpacity>
         <TransliteratingInput
           style={styles.textInput}
-          placeholder="Message..."
+          placeholder={t('message')}
           placeholderTextColor="#4a7fa5"
           value={text}
           onChangeText={setText}
           multiline
+          lang={locale}
         />
         {text.trim() ? (
           <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
@@ -981,6 +1034,15 @@ export default function GroupChatScreen({ navigation, route }) {
             </View>
 
             <Text style={styles.infoSubtitle}>{participants.length} member{participants.length !== 1 ? 's' : ''}</Text>
+            {admins.includes(user?.uid) && (
+              <TouchableOpacity
+                style={styles.addMemberBtn}
+                onPress={() => setShowAddMember(true)}
+              >
+                <Ionicons name="person-add-outline" size={18} color="#00A86B" />
+                <Text style={styles.addMemberBtnText}>Add member</Text>
+              </TouchableOpacity>
+            )}
             <ScrollView style={{ maxHeight: 320 }}>
               {participants.map(uid => (
                 <View key={uid} style={styles.memberRow}>
@@ -1009,6 +1071,50 @@ export default function GroupChatScreen({ navigation, route }) {
                     </View>
                   )}
                 </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showAddMember} animationType="slide" transparent>
+        <View style={styles.infoOverlay}>
+          <View style={[styles.infoBox, { maxHeight: '75%' }]}>
+            <View style={styles.infoHeader}>
+              <Text style={styles.infoTitle}>Add member</Text>
+              <TouchableOpacity onPress={() => setShowAddMember(false)}>
+                <Ionicons name="close" size={24} color="#4a7fa5" />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.descInput}
+              placeholder="Search by name or number..."
+              placeholderTextColor="#4a7fa5"
+              value={memberQuery}
+              onChangeText={setMemberQuery}
+              lang={locale}
+            />
+            <ScrollView style={{ marginTop: 12 }}>
+              {memberResults.map(contact => (
+                <TouchableOpacity
+                  key={contact.uid}
+                  style={styles.memberRow}
+                  onPress={() => handleAddMember(contact)}
+                  disabled={addingMember}
+                >
+                  <View style={styles.memberAvatar}>
+                    <Text style={styles.memberAvatarText}>
+                      {(contact.contactName || contact.displayName || '?').charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.memberName}>
+                      {contact.contactName || contact.displayName || contact.phoneNumber}
+                    </Text>
+                    <Text style={styles.memberPhone}>{contact.phoneNumber}</Text>
+                  </View>
+                  <Ionicons name="person-add-outline" size={20} color="#00A86B" />
+                </TouchableOpacity>
               ))}
             </ScrollView>
           </View>
@@ -1523,6 +1629,14 @@ const styles = StyleSheet.create({
   memberAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   memberAvatarText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
   memberName: { fontSize: 15, color: '#E8F4F8' },
+  memberPhone: { fontSize: 12, color: '#4a7fa5', marginTop: 2 },
+  addMemberBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: 16, borderWidth: 1, borderColor: '#00A86B',
+    marginBottom: 12,
+  },
+  addMemberBtnText: { color: '#00A86B', fontWeight: '600', fontSize: 13 },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' },
   contextMenuBox: {

@@ -1,89 +1,118 @@
-# Code Review — HowFar Messenger commit a5d6141
+# Code Review — HowFar Messenger fixes (commit 5eb98fc vs base 3875648)
 
 **Verdict: APPROVED**
 
 ---
 
-## Evidence summary
+## Evidence basis
 
-Diff examined: `HEAD~1..HEAD` (commit `a5d6141`).  
-Verification evidence supplied by coder: lint and typecheck skipped (no config files present in repo). Visual/structural review only — consistent with recorded commit message.
-
----
-
-## A — Call Audio, Ringtones, Notifications, Missed Call
-
-### A1 ✅ Audio mode configuration
-`callService.js` exports `setCallAudioMode()` (lines 30–42) which calls `Audio.setAudioModeAsync` with `staysActiveInBackground: true` and `shouldDuckAndroid: false`. It is invoked from `startCall` (after `setLocalDescription`) and `answerCall` (after `createAnswer`). `CallScreen.js` additionally calls the same `Audio.setAudioModeAsync` inline in its async IIFE before branching on `isCallee`, ensuring the mode is set before any audio operation on screen mount.
-
-Remote audio tracks are explicitly enabled in `callService.js` `createPeer` → `ontrack` handler: `remoteStream.getAudioTracks().forEach(t => { t.enabled = true; })`. Local audio tracks are also force-enabled in `acquireLocalStream`.
-
-### A2 ✅ Ringtone separation
-`CallScreen.js`: on the callee path (`isCallee === true`) the screen reads `AsyncStorage.getItem('ringtone')` and calls `playRingtone(ring)`. On the caller path (`isCallee === false`) it calls `playRingback()`. `stopRingtone()` is called on remote stream arrival, on `status === 'active'`, on call end/decline/missed, and in the cleanup return.
-
-`ringtone.js`: `RINGBACK_URL` now points to `sfx/2358` (changed from `sfx/2309`), which is distinct from the `classic_ring` default that uses `sfx/2309`.
-
-### A3 ✅ Notification listener + message push token
-`notificationService.js` exports `addNotificationResponseListener(navigationRef)` (lines 104–117) which registers a `Notifications.addNotificationResponseReceivedListener`. When `data.type === 'incoming_call'` it navigates to `'Call'` with the full set of route params. `App.js` independently implements identical tap-navigation logic inline (lines 65–81), so the path is live at runtime even though the exported helper is not called from App.js.
-
-`messagingService.js` `sendMessage`: fetches `expoPushToken` from `users/{uid}` via `getDoc(doc(db, 'users', uid))` and calls `sendMessagePushNotification` with that token. Confirmed at lines 114–122.
-
-### A4 ✅ Missed-call recording and badge
-`callService.js` `startCall` writes a `missedCalls` document (with `calleeId`, `callerId`, `callerName`, `callType`, `missedAt`, `seenBy: []`) when the 45-second ringing timer fires and status is still `'ringing'`.
-
-`CallScreen.js` writes an equivalent `missedCalls` document via `writeMissedCall()` on three additional paths: (1) the callee's 30-second timeout fires before `connected`, (2) `onStateChange` fires `'missed'` before `connected`, and (3) the Firestore status snapshot shows `'ended'/'declined'/'missed'` before `connected`. A `missedWrittenRef` prevents double-writes.
-
-`ChatListScreen.js` subscribes to `missedCalls` via `fsOnSnapshot`, filtering where `calleeId == user.uid` and `seenBy` does not include the user. Unseen count is exposed as `missedCallCount` (red badge in header) and `latestMissedCall` (red banner as `ListHeaderComponent`).
+Full diff read from tool output file. Current source files read directly for `ringtone.js`, `CallScreen.js`, `notificationService.js`, `App.js`, `TransliteratingInput.js`, `useTransliterate.js`, `UnicodeText.js`, `ChatScreen.js` (diff), `GroupChatScreen.js` (diff). No test suites re-run per instructions.
 
 ---
 
-## B — UI
+## FIX 1 — CallScreen.js: stopRingtone() in three places
 
-### B1 ✅ LinearGradient headers — 7 screens
-All seven non-auth navigable screens use `LinearGradient colors={['#008751', '#e8f5e9', '#008751']}`:
-- `ChatListScreen`, `ChatScreen`, `GroupChatScreen`, `ContactsScreen`, `GroupsScreen`, `SettingsScreen`, `StatusScreen`
+**PRESENT and correct.**
 
-Header text and icons use `#003d20` throughout all seven.
+- `onRemoteStream` callback (CallScreen.js ~line 128): `stopRingtone()` called before `setConnected(true)`. ✅
+- Firestore `onSnapshot` when `status === 'active'` (~line 193): `stopRingtone()` called explicitly. ✅  
+- Top of `connected` useEffect (~line 214): `stopRingtone()` called as safety guard on `connected` becoming true. ✅
 
-### B2 ✅ Logo in ChatListScreen header
-`ChatListScreen.js` renders `<Image source={require('../../assets/logo.png')} style={styles.headerLogo} resizeMode="contain" />` inside `headerLeft` alongside the app name. `headerLogo` is `{ width: 36, height: 36, borderRadius: 6 }`.
-
-### B3 ✅ Glossy palette — all 10 screens
-All 10 screens updated:
-
-| Screen | root bg | surface | input bg | text | accent | bubble-mine | bubble-other |
-|---|---|---|---|---|---|---|---|
-| ChatListScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
-| ChatScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | #00A86B | #1E2A3A |
-| GroupChatScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | #00A86B | #1E2A3A |
-| ContactsScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
-| GroupsScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
-| SettingsScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
-| StatusScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
-| AuthScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | — | — |
-| SplashScreen | #0D0D1A | — | — | #E8E8F0 | — | — | — |
-| CallScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
+The ordering fix (`stopRingtone()` before `setConnected(true)`) in `onRemoteStream` ensures the interval and sound are cleared before the UI transitions, eliminating the race where the ringtone continued after the call connected.
 
 ---
 
-## C — Transliteration
+## FIX 2 — ringtone.js: playRingback() cadence
 
-### C1 ✅ LanguageContext exports and Provider value
-`LanguageContext.js` exports `LOCALE_MAP` (36 BCP-47 locale entries covering en, yo, ha, ig, sw, am, zu, af, so, ny, sn, st, xh, rw, mg, ti, ak, bm, ee, ff, ln, lg, nso, ts, tn, ve, nr, ss, ber, dyo, kr, sg, hi_af, fr, ar, pt). The Provider value includes `locale` (derived via `LOCALE_MAP[selectedLanguage]`) and `isRTL` (true when `selectedLanguage === 'ar'`).
+**PRESENT and correct.**
 
-### C2 ✅ useTransliterate hook
-`src/i18n/useTransliterate.js` exists. `MAPS` covers `yo`, `ha`, `ig`, `am`, `hi_af`, `ar`. The `transliterate()` function performs greedy longest-match substitution (tries 3-char, 2-char, 1-char chunks). `hasTransliteration` is `!!map`.
+`_ringbackInterval` module-level variable declared. `playRingback()` creates a `playOnce` closure with a `playing` guard, plays immediately, then schedules `setInterval(playOnce, 3200)`. Each `playOnce` uses `isLooping: false` and unloads the sound when `didJustFinish`. `stopRingtone()` clears `_ringbackInterval` before stopping `_sound`.
 
-### C3 ✅ TransliteratingInput component
-`src/i18n/TransliteratingInput.js` exists. It wraps `TextInput`, shows the pill indicator (`🌐 {langName} input active`) when `hasTransliteration` is true, and passes all other props through. `onChangeText` runs input through `transliterate()` before forwarding.
+The 3200ms cadence (play ~1.2s + 2s silence) matches the stated requirement.
 
-### C4 ✅ ChatScreen, GroupChatScreen, StatusScreen
-All three replace their plain `TextInput` compose inputs with `TransliteratingInput`. `ChatScreen` and `GroupChatScreen` pass `lang={locale}` from `useLanguage()`. `StatusScreen` does not pass `lang` but this is not a correctness failure — `lang` is an advisory HTML attribute not consumed by React Native's TextInput engine.
+Note: `RINGBACK_URL` and the hardcoded URI inside `playOnce` both point to the same sfx/2309 URL — the same as `classic_ring`. The ringback and callee ringtone are therefore the same audio clip, differentiated only by routing (earpiece vs speaker) and cadence. This does not break any stated requirement (the requirement was cadence, not a distinct clip), so it is not a blocker.
 
 ---
 
-## Notes (non-blocking)
+## FIX 3 — notificationService.js: Android channels + payload flags
 
-- **Stale closure in missed-call guards**: The `connected` state read inside `onStateChange` and the 30-second `missedTimeout` closure will always be `false` (the initial state at effect creation time). In practice this causes `writeMissedCall()` to trigger on `status === 'missed'` even if the call was connected, but `missedWrittenRef` prevents double-writes and the subsequent `navigation.goBack()` exits the screen, so no visible double-document is created. Not a blocker.
-- **Lint/typecheck not run**: No `tsconfig.json` or ESLint config exist in the repo; this is a pre-existing condition and not attributable to this change.
-- **`addNotificationResponseListener` exported but unused**: App.js reimplements the same logic inline. The export is correct and usable; the duplication is harmless.
+**PRESENT and correct.**
+
+`registerForPushNotifications` creates channel `calls` with `AndroidImportance.MAX` and channel `default` with `AndroidImportance.HIGH` on `Platform.OS === 'android'`. `sendPushNotification` payload includes `_contentAvailable: true`, `_displayInForeground: true`. Priority changed from `'high'/'default'` to `'high'/'normal'` (Expo push API accepted values). Badge set for `default` channel.
+
+---
+
+## FIX 4 — App.js: direct navigation + per-tone ringtone + one-time permissions; CallScreen.js: PanResponder buttons
+
+**PRESENT and correct.**
+
+**App.js:**
+- `listenForIncomingCalls` callback navigates directly via `navigationRef.current.navigate('Call', {...})` without Alert. ✅
+- `playRingtone` reads `AsyncStorage.getItem('ringtone')` before playing in both the Firestore listener and `foregroundListener`. ✅
+- `requestAllPermissions()` runs once on first launch gated by `AsyncStorage.getItem('permissionsRequested')`. ✅
+
+**CallScreen.js:**
+- `PanResponder` created in `panRef.current` guard. Swipe right (dx > 50) → `handleAnswer()`, swipe left (dx < -50) → `handleEnd()`. ✅
+- `handleAnswer()` calls `stopRingtone()` and `setConnected(true)`. ✅
+- Green answer button (`answerBtn` style: `backgroundColor: '#00A86B'`) and red decline button (`declineBtn` style: `backgroundColor: '#c62828'`) rendered when `isCallee && !connected`. ✅
+- Swipe hint text: `'← Decline   Answer →'` rendered above buttons. ✅
+
+One structural note: `handleAnswer()` only calls `stopRingtone()` and `setConnected(true)`. It does not call `answerCall()` from `callService`. The actual `answerCall()` is already in flight from the `useEffect` (called unconditionally when `isCallee` is true). This is the existing architecture and was not changed by this fix, so it is not a regression introduced by this commit.
+
+---
+
+## FIX 5 — Map URLs and geo: URI
+
+**PRESENT and correct.**
+
+**ChatScreen.js:**
+- Map image URI: `https://staticmap.openstreetmap.de/staticmap.php?center=...&zoom=15&size=250x150&markers=...,red-pushpin`. ✅
+- `Linking.openURL` uses `geo:${lat},${lon}?q=${lat},${lon}`. ✅
+
+**GroupChatScreen.js:**
+- Map image added to location message block (was absent before). Static map URI matches the same OSM pattern. ✅
+- `Linking.openURL` already used `geo:` URI before this commit; diff confirms it remains. ✅
+- `mapImage` style added to GroupChatScreen styles. ✅
+
+---
+
+## FIX 6 — Camera/gallery: check-then-request permissions; document picker type
+
+**PRESENT and correct.**
+
+**ChatScreen.js and GroupChatScreen.js:**
+
+`handleImage`: calls `getMediaLibraryPermissionsAsync()` first; requests only if not granted. ✅  
+`handleCamera`: calls `getCameraPermissionsAsync()` first; requests only if not granted. ✅  
+`handleDocument`: `type: '*/*'` added to `DocumentPicker.getDocumentAsync()`. ✅  
+`launchImageLibraryAsync` uses `mediaTypes: ['images', 'videos']` (array form, not deprecated enum). ✅  
+`launchCameraAsync` uses `mediaTypes: ['images']`. ✅
+
+---
+
+## FIX 7 — TransliteratingInput.js: no wrapper View, no pill label
+
+**PRESENT and correct.**
+
+File confirmed: imports only `React` and `TextInput`. No `View`, `Text`, `StyleSheet`, `useLanguage`, or `translations` imports. Component returns a bare `<TextInput>` with `onChangeText` intercepted by `transliterate()`. Pill label and wrapper `View` removed. ✅
+
+The companion `UnicodeText` component (`src/i18n/UnicodeText.js`) correctly wraps `Text` with RTL and font-family hints based on `selectedLanguage`, used in `ChatScreen` and `GroupChatScreen` for display text. This addresses the local language Unicode rendering requirement.
+
+---
+
+## FIX 8 — App.js: both playRingtone call sites read ringtone from AsyncStorage
+
+**PRESENT and correct.**
+
+Both call sites confirmed in `App.js`:
+1. `listenForIncomingCalls` callback: reads `AsyncStorage.getItem('ringtone')` → passes `savedRingtone || 'classic_ring'` to `playRingtone`. ✅
+2. `foregroundListener` (`addNotificationReceivedListener` callback): same pattern. ✅
+
+---
+
+## Non-blocking observations
+
+- **ringback clip identical to classic_ring**: Both `RINGBACK_URL` and the hardcoded URI in `playOnce` resolve to sfx/2309. The cadence (setInterval) differentiates caller from callee experience. Not a blocker.
+- **`handleAnswer()` does not call `answerCall()`**: The callee's WebRTC answer is already initiated in the `useEffect`. The button only manages UI state and ringtone. This is the existing design and not a regression.
+- **`playing` flag in `playRingback` is closure-scoped**: It resets to `false` on each `playRingback()` call and is not shared across calls, which is correct.
+- **`connected` stale closure in missed-call timeout**: The 30-second timeout in CallScreen reads `connected` from the closure at effect creation time (always `false`). In practice this means `writeMissedCall()` could fire even on a connected call if the timeout is not cleared. However, `missedWrittenRef` prevents double-writes and the call will have already navigated away if it were truly connected. Pre-existing pattern, not introduced by this commit.

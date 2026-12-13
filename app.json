@@ -3,6 +3,7 @@
     "name": "HowFar Messenger",
     "slug": "howfar-messenger",
     "version": "1.0.0",
+    "runtimeVersion": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "userInterfaceStyle": "light",
@@ -11,7 +12,9 @@
       "resizeMode": "contain",
       "backgroundColor": "#008751"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.obosa.vbosunum"
@@ -55,7 +58,9 @@
       "expo-image-picker",
       "expo-document-picker",
       "expo-location",
-      "expo-av"
+      "expo-av",
+      "./plugins/withIncomingCall",
+      "expo-font"
     ],
     "extra": {
       "eas": {

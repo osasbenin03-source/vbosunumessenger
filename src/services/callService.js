@@ -169,7 +169,7 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
     const calleeSnap = await getDoc(doc(db, 'users', calleeId));
     const calleeData = calleeSnap.data();
     // Prefer FCM token for direct V1 delivery (works when app is killed)
-    const calleeToken = calleeData?.fcmToken || calleeData?.expoPushToken;
+    const calleeToken = calleeData?.fcmToken;
     if (calleeToken) {
       await sendCallPushNotification(
         calleeToken,
@@ -281,6 +281,12 @@ export async function answerCall(callId, calleeId, callbacks = {}) {
 export async function declineCall(callId) {
   cleanupCall();
   try { await updateDoc(doc(db, 'calls', callId), { status: 'declined', endedAt: serverTimestamp() }); } catch (_) {}
+}
+
+export async function markCalleeJoined(callId) {
+  try {
+    await updateDoc(doc(db, 'calls', callId), { calleeJoined: true });
+  } catch (_) {}
 }
 
 export async function endCall(callId) {

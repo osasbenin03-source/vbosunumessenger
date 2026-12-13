@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { listenChatList, createGroup } from '../services/messagingService';
 import { searchContacts } from '../services/contactsService';
 import { formatDistanceToNow } from 'date-fns';
+import { useLanguage } from '../i18n/LanguageContext';
 
 function GroupAvatar({ name, size = 50 }) {
   const initials = (name || 'G')
@@ -25,6 +26,7 @@ function GroupAvatar({ name, size = 50 }) {
 
 export default function GroupsScreen({ navigation }) {
   const { user } = useAuth();
+  const { t, locale } = useLanguage();
   const [groups, setGroups] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
   const [groupName, setGroupName] = useState('');
@@ -89,7 +91,7 @@ export default function GroupsScreen({ navigation }) {
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Groups</Text>
+        <Text style={styles.headerTitle}>{t('groups')}</Text>
       </View>
 
       <FlatList
@@ -120,8 +122,8 @@ export default function GroupsScreen({ navigation }) {
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="people-outline" size={64} color="#4a7fa5" />
-            <Text style={styles.emptyText}>No groups yet</Text>
-            <Text style={styles.emptyHint}>Tap + to create a group</Text>
+            <Text style={styles.emptyText}>{t('noGroups')}</Text>
+            <Text style={styles.emptyHint}>{t('startGroup')}</Text>
           </View>
         }
       />
@@ -135,7 +137,7 @@ export default function GroupsScreen({ navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create Group</Text>
+              <Text style={styles.modalTitle}>{t('createGroup')}</Text>
               <TouchableOpacity onPress={() => { setShowCreate(false); setGroupName(''); setSelectedMembers([]); setMemberQuery(''); }}>
                 <Ionicons name="close" size={24} color="#4a7fa5" />
               </TouchableOpacity>
@@ -143,10 +145,11 @@ export default function GroupsScreen({ navigation }) {
 
             <TextInput
               style={styles.input}
-              placeholder="Group name"
+              placeholder={t('groupName')}
               value={groupName}
               onChangeText={setGroupName}
               placeholderTextColor="#4a7fa5"
+              lang={locale}
             />
 
             {selectedMembers.length > 0 && (
@@ -162,10 +165,11 @@ export default function GroupsScreen({ navigation }) {
 
             <TextInput
               style={styles.input}
-              placeholder="Search members by name or number..."
+              placeholder={t('searchMembers')}
               value={memberQuery}
               onChangeText={setMemberQuery}
               placeholderTextColor="#4a7fa5"
+              lang={locale}
             />
 
             {searching && <ActivityIndicator color="#00A86B" style={{ marginVertical: 8 }} />}
@@ -196,7 +200,7 @@ export default function GroupsScreen({ navigation }) {
               onPress={handleCreate}
               disabled={creating}
             >
-              {creating ? <ActivityIndicator color="#fff" /> : <Text style={styles.createBtnText}>Create Group</Text>}
+              {creating ? <ActivityIndicator color="#fff" /> : <Text style={styles.createBtnText}>{t('createGroup')}</Text>}
             </TouchableOpacity>
           </View>
         </View>

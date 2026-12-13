@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { signIn } from '../services/authService';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { setAppSignedOut } from '../services/authSession';
 
 const COUNTRIES = [
   // Africa
@@ -155,6 +156,8 @@ export default function AuthScreen() {
           setPendingUid(uid);
           setPinEntry('');
           setShowPinModal(true);
+        } else {
+          await setAppSignedOut(false);
         }
         // If no PIN, auth state listener navigates the user normally
       }
@@ -172,6 +175,7 @@ export default function AuthScreen() {
       setPinEntry('');
       setStoredPin(null);
       setPendingUid(null);
+      setAppSignedOut(false).catch(() => {});
     } else {
       Alert.alert('Wrong PIN', 'Incorrect PIN. Please try again.');
       setPinEntry('');

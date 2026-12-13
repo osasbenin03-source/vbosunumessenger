@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
+import { loadAppSignedOut, subscribeToAppSignedOut } from '../services/authSession';
 
 export function useAuth() {
   const [user, setUser] = useState(undefined); // undefined = loading
@@ -10,13 +11,21 @@ export function useAuth() {
   useEffect(() => {
     let profileUnsub = () => {};
 
-    const authUnsub = onAuthStateChanged(auth, firebaseUser => {
+    const applyAuthUser = async firebaseUser => {
       profileUnsub();
       if (!firebaseUser) {
         setUser(null);
         setLoading(false);
         return;
       }
+
+      const signedOut = await loadAppSignedOut();
+      if (signedOut) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+
       profileUnsub = onSnapshot(doc(db, 'users', firebaseUser.uid), snap => {
         if (!snap.exists()) {
           setUser(null);
@@ -36,9 +45,14 @@ export function useAuth() {
         setUser(firebaseUser);
         setLoading(false);
       });
+    };
+
+    const authUnsub = onAuthStateChanged(auth, applyAuthUser);
+    const sessionUnsub = subscribeToAppSignedOut(() => {
+      applyAuthUser(auth.currentUser);
     });
 
-    return () => { authUnsub(); profileUnsub(); };
+    return () => { authUnsub(); sessionUnsub(); profileUnsub(); };
   }, []);
 
   return { user, loading };

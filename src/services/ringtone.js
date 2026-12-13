@@ -160,7 +160,7 @@ export async function playRingback() {
       });
       const { sound } = await Audio.Sound.createAsync(
         { uri: RINGBACK_URL },
-        { shouldPlay: true, isLooping: false, volume: 0.7 }
+        { shouldPlay: true, isLooping: false, volume: 0.84 }
       );
       _sound = sound;
       sound.setOnPlaybackStatusUpdate(status => {

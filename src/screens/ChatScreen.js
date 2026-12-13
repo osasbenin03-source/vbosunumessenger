@@ -29,7 +29,7 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 export default function ChatScreen({ navigation, route }) {
   const { chatId, chatName, contactUid, hasUnread } = route.params || {};
   const { user } = useAuth();
-  const { locale } = useLanguage();
+  const { locale, t } = useLanguage();
 
   // Core messages state
   const [messages, setMessages] = useState([]);
@@ -1168,7 +1168,7 @@ export default function ChatScreen({ navigation, route }) {
         {/* Text input */}
         <TransliteratingInput
           style={styles.textInput}
-          placeholder={isBlocked ? 'Unblock to send messages' : 'Message'}
+          placeholder={isBlocked ? 'Unblock to send messages' : t('message')}
           placeholderTextColor="#4a7fa5"
           value={text}
           onChangeText={isBlocked ? undefined : setText}
