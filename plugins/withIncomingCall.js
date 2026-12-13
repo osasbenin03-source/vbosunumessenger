@@ -10,42 +10,114 @@ function ensurePermission(manifest, name) {
   manifest['uses-permission'] = permissions;
 }
 
+// ── IncomingCallMessagingService.kt ───────────────────────────────────────
+// Handles FCM data messages when app is killed.
+// For incoming_call: uses TelecomManager to register a system-level call
+// (same as WhatsApp) which shows on lock screen and bypasses battery kill.
 function incomingCallServiceSource(packageName) {
   return `package ${packageName}
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.content.Intent
+import android.os.Bundle
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 class IncomingCallMessagingService : FirebaseMessagingService() {
+
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val remoteData = remoteMessage.data
     val type = remoteData["type"]
     if (type != "incoming_call" && type != "group_call") return
 
-    val callId = remoteData["callId"] ?: return
+    val callId     = remoteData["callId"]     ?: return
     val callerName = remoteData["callerName"] ?: "Incoming call"
-    val callerId = remoteData["callerId"] ?: ""
-    val calleeId = remoteData["calleeId"] ?: ""
-    val callType = remoteData["callType"] ?: "voice"
-    val scheme = if (type == "group_call") "group-call" else "call"
+    val callerId   = remoteData["callerId"]   ?: ""
+    val calleeId   = remoteData["calleeId"]   ?: ""
+    val callType   = remoteData["callType"]   ?: "voice"
+    val groupId    = remoteData["groupId"]    ?: ""
+    val participants = remoteData["participants"] ?: ""
+    val scheme     = if (type == "group_call") "group-call" else "call"
 
+    // Try TelecomManager first (system-level call, works on lock screen)
+    val telecomUsed = tryTelecomIncomingCall(
+      callId, callerName, callerId, calleeId, callType, groupId, participants, scheme
+    )
+
+    // Fall back to full-screen notification if TelecomManager fails
+    if (!telecomUsed) {
+      showIncomingCallNotification(
+        callId, callerName, callType, type, scheme,
+        callerId, calleeId, groupId, participants
+      )
+    }
+  }
+
+  private fun tryTelecomIncomingCall(
+    callId: String, callerName: String, callerId: String, calleeId: String,
+    callType: String, groupId: String, participants: String, scheme: String
+  ): Boolean {
+    return try {
+      val telecomManager = getSystemService(TELECOM_SERVICE) as TelecomManager
+      val handle = PhoneAccountHandle(
+        android.content.ComponentName(this, HowFarConnectionService::class.java),
+        "HowFarMessenger"
+      )
+
+      // Register phone account if not already registered
+      if (telecomManager.getPhoneAccount(handle) == null) {
+        val account = PhoneAccount.builder(handle, "HowFar Messenger")
+          .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+          .build()
+        telecomManager.registerPhoneAccount(account)
+      }
+
+      val extras = Bundle().apply {
+        putString("callId",       callId)
+        putString("callerName",   callerName)
+        putString("callerId",     callerId)
+        putString("calleeId",     calleeId)
+        putString("callType",     callType)
+        putString("groupId",      groupId)
+        putString("participants", participants)
+        putString("scheme",       scheme)
+        putInt(TelecomManager.EXTRA_INCOMING_VIDEO_STATE,
+          if (callType == "video") VideoProfile.STATE_BIDIRECTIONAL
+          else VideoProfile.STATE_AUDIO_ONLY)
+        putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+      }
+
+      telecomManager.addNewIncomingCall(handle, extras)
+      true
+    } catch (e: Exception) {
+      false
+    }
+  }
+
+  private fun showIncomingCallNotification(
+    callId: String, callerName: String, callType: String, type: String,
+    scheme: String, callerId: String, calleeId: String,
+    groupId: String, participants: String
+  ) {
     val uri = Uri.parse(
       "howfar://\$scheme?callId=" + Uri.encode(callId) +
         "&callerName=" + Uri.encode(callerName) +
         "&callerId=" + Uri.encode(callerId) +
         "&calleeId=" + Uri.encode(calleeId) +
         "&callType=" + Uri.encode(callType) +
-        "&groupId=" + Uri.encode(remoteData["groupId"] ?: "") +
-        "&participants=" + Uri.encode(remoteData["participants"] ?: "")
+        "&groupId=" + Uri.encode(groupId) +
+        "&participants=" + Uri.encode(participants)
     )
 
     val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -55,9 +127,7 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
     }
 
     val fullScreenIntent = PendingIntent.getActivity(
-      this,
-      callId.hashCode(),
-      launchIntent,
+      this, callId.hashCode(), launchIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
@@ -66,11 +136,8 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = NotificationChannel(
-        channelId,
-        "Incoming Calls",
-        NotificationManager.IMPORTANCE_HIGH
+        channelId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = "Incoming call alerts"
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 500, 500, 500)
         setSound(
@@ -83,11 +150,10 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       notificationManager.createNotificationChannel(channel)
     }
 
-    val callTypeLabel = if (type == "group_call") "Group Call" else "Incoming Call"
-
+    val label = if (type == "group_call") "Group Call" else "Incoming Call"
     val notification = NotificationCompat.Builder(this, channelId)
       .setSmallIcon(android.R.drawable.sym_call_incoming)
-      .setContentTitle(callTypeLabel)
+      .setContentTitle(label)
       .setContentText("\$callerName is calling")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -104,25 +170,160 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
 `;
 }
 
+// ── HowFarConnectionService.kt ───────────────────────────────────────────
+// Android Telecom ConnectionService — makes HowFar calls appear as
+// system-level calls, bypasses battery optimization and MIUI/Samsung kill.
+function connectionServiceSource(packageName) {
+  return `package ${packageName}
+
+import android.net.Uri
+import android.os.Bundle
+import android.telecom.Connection
+import android.telecom.ConnectionRequest
+import android.telecom.ConnectionService
+import android.telecom.DisconnectCause
+import android.telecom.PhoneAccountHandle
+import android.telecom.VideoProfile
+import android.content.Intent
+
+class HowFarConnectionService : ConnectionService() {
+
+  override fun onCreateIncomingConnection(
+    connectionManagerPhoneAccount: PhoneAccountHandle?,
+    request: ConnectionRequest?
+  ): Connection {
+    val extras = request?.extras ?: Bundle()
+    val conn = HowFarConnection(applicationContext, extras)
+    conn.setInitializing()
+    conn.setRinging()
+    return conn
+  }
+
+  override fun onCreateIncomingConnectionFailed(
+    connectionManagerPhoneAccount: PhoneAccountHandle?,
+    request: ConnectionRequest?
+  ) {
+    // Telecom rejected — fall back to notification (handled by FCM service)
+  }
+
+  override fun onCreateOutgoingConnection(
+    connectionManagerPhoneAccount: PhoneAccountHandle?,
+    request: ConnectionRequest?
+  ): Connection {
+    val extras = request?.extras ?: Bundle()
+    val conn = HowFarConnection(applicationContext, extras)
+    conn.setInitializing()
+    conn.setDialing()
+    return conn
+  }
+}
+`;
+}
+
+// ── HowFarConnection.kt ───────────────────────────────────────────────────
+// Represents a single call in the Android Telecom framework.
+// Tapping Answer/Decline on the system call UI triggers these callbacks.
+function connectionSource(packageName) {
+  return `package ${packageName}
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.telecom.Connection
+import android.telecom.DisconnectCause
+
+class HowFarConnection(
+  private val context: Context,
+  private val extras: Bundle
+) : Connection() {
+
+  init {
+    connectionProperties = PROPERTY_SELF_MANAGED
+    audioModeIsVoip = true
+  }
+
+  override fun onAnswer(videoState: Int) {
+    setActive()
+    navigateToCallScreen()
+  }
+
+  override fun onAnswer() {
+    setActive()
+    navigateToCallScreen()
+  }
+
+  override fun onReject() {
+    setDisconnected(DisconnectCause(DisconnectCause.REJECTED))
+    destroy()
+  }
+
+  override fun onDisconnect() {
+    setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
+    destroy()
+  }
+
+  override fun onAbort() {
+    setDisconnected(DisconnectCause(DisconnectCause.UNKNOWN))
+    destroy()
+  }
+
+  private fun navigateToCallScreen() {
+    val callId     = extras.getString("callId", "")
+    val callerName = extras.getString("callerName", "Unknown")
+    val callerId   = extras.getString("callerId", "")
+    val calleeId   = extras.getString("calleeId", "")
+    val callType   = extras.getString("callType", "voice")
+    val groupId    = extras.getString("groupId", "")
+    val participants = extras.getString("participants", "")
+    val scheme     = extras.getString("scheme", "call")
+
+    val uri = Uri.parse(
+      "howfar://\$scheme?callId=" + Uri.encode(callId) +
+        "&callerName=" + Uri.encode(callerName) +
+        "&callerId=" + Uri.encode(callerId) +
+        "&calleeId=" + Uri.encode(calleeId) +
+        "&callType=" + Uri.encode(callType) +
+        "&groupId=" + Uri.encode(groupId) +
+        "&participants=" + Uri.encode(participants)
+    )
+
+    val intent = Intent(context, MainActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      setData(uri)
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    context.startActivity(intent)
+  }
+}
+`;
+}
+
 module.exports = function withIncomingCall(config) {
+  // ── Manifest modifications ───────────────────────────────────────────
   config = withAndroidManifest(config, modConfig => {
     const manifest = modConfig.modResults.manifest;
 
+    // Permissions
     ensurePermission(manifest, 'android.permission.WAKE_LOCK');
     ensurePermission(manifest, 'android.permission.USE_FULL_SCREEN_INTENT');
+    ensurePermission(manifest, 'android.permission.MANAGE_OWN_CALLS');
+    ensurePermission(manifest, 'android.permission.READ_PHONE_STATE');
+    ensurePermission(manifest, 'android.permission.READ_CALL_LOG');
 
     const application = manifest.application?.[0];
-    const mainActivity = application?.activity?.find(
-      activity => activity?.$?.['android:name'] === '.MainActivity'
-    );
 
+    // MainActivity — show on lock screen, turn screen on
+    const mainActivity = application?.activity?.find(
+      a => a?.$?.['android:name'] === '.MainActivity'
+    );
     if (mainActivity) {
       mainActivity.$['android:showWhenLocked'] = 'true';
       mainActivity.$['android:turnScreenOn'] = 'true';
 
       const intentFilters = mainActivity['intent-filter'] || [];
-      const hasHowfarFilter = intentFilters.some(filter =>
-        filter?.data?.some(d => d?.$?.['android:scheme'] === 'howfar')
+      const hasHowfarFilter = intentFilters.some(f =>
+        f?.data?.some(d => d?.$?.['android:scheme'] === 'howfar')
       );
       if (!hasHowfarFilter) {
         intentFilters.push({
@@ -142,12 +343,14 @@ module.exports = function withIncomingCall(config) {
 
     const services = application?.service || [];
 
-    // Remove ExpoFirebaseMessagingService so our service handles FCM exclusively
-    const expoServiceIndex = services.findIndex(s =>
-      s?.$?.['android:name'] === 'expo.modules.notifications.service.ExpoFirebaseMessagingService'
+    // Remove ExpoFirebaseMessagingService — our service handles FCM
+    const expoIdx = services.findIndex(s =>
+      s?.$?.['android:name'] ===
+      'expo.modules.notifications.service.ExpoFirebaseMessagingService'
     );
-    if (expoServiceIndex !== -1) services.splice(expoServiceIndex, 1);
+    if (expoIdx !== -1) services.splice(expoIdx, 1);
 
+    // FCM service
     if (!services.some(s => s?.$?.['android:name'] === '.IncomingCallMessagingService')) {
       services.push({
         $: {
@@ -162,10 +365,25 @@ module.exports = function withIncomingCall(config) {
       });
     }
 
+    // ConnectionService — the key to system-level call UI
+    if (!services.some(s => s?.$?.['android:name'] === '.HowFarConnectionService')) {
+      services.push({
+        $: {
+          'android:name': '.HowFarConnectionService',
+          'android:exported': 'true',
+          'android:permission': 'android.permission.BIND_TELECOM_CONNECTION_SERVICE',
+        },
+        'intent-filter': [{
+          action: [{ $: { 'android:name': 'android.telecom.ConnectionService' } }],
+        }],
+      });
+    }
+
     if (application) application.service = services;
     return modConfig;
   });
 
+  // ── Write Kotlin source files ────────────────────────────────────────
   return withDangerousMod(config, ['android', async modConfig => {
     const packageName = config.android?.package;
     if (!packageName) return modConfig;
@@ -176,10 +394,20 @@ module.exports = function withIncomingCall(config) {
       ...packageName.split('.')
     );
     fs.mkdirSync(sourceDir, { recursive: true });
+
     fs.writeFileSync(
       path.join(sourceDir, 'IncomingCallMessagingService.kt'),
       incomingCallServiceSource(packageName)
     );
+    fs.writeFileSync(
+      path.join(sourceDir, 'HowFarConnectionService.kt'),
+      connectionServiceSource(packageName)
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'HowFarConnection.kt'),
+      connectionSource(packageName)
+    );
+
     return modConfig;
   }]);
 };
