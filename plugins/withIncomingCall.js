@@ -10,10 +10,7 @@ function ensurePermission(manifest, name) {
   manifest['uses-permission'] = permissions;
 }
 
-// ── IncomingCallMessagingService.kt ───────────────────────────────────────
-// Handles FCM data messages when app is killed.
-// For incoming_call: uses TelecomManager to register a system-level call
-// (same as WhatsApp) which shows on lock screen and bypasses battery kill.
+// ── IncomingCallMessagingService.kt ──────────────────────────────────────
 function incomingCallServiceSource(packageName) {
   return `package ${packageName}
 
@@ -41,21 +38,18 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
     val type = remoteData["type"]
     if (type != "incoming_call" && type != "group_call") return
 
-    val callId     = remoteData["callId"]     ?: return
-    val callerName = remoteData["callerName"] ?: "Incoming call"
-    val callerId   = remoteData["callerId"]   ?: ""
-    val calleeId   = remoteData["calleeId"]   ?: ""
-    val callType   = remoteData["callType"]   ?: "voice"
-    val groupId    = remoteData["groupId"]    ?: ""
+    val callId       = remoteData["callId"]       ?: return
+    val callerName   = remoteData["callerName"]   ?: "Incoming call"
+    val callerId     = remoteData["callerId"]     ?: ""
+    val calleeId     = remoteData["calleeId"]     ?: ""
+    val callType     = remoteData["callType"]     ?: "voice"
+    val groupId      = remoteData["groupId"]      ?: ""
     val participants = remoteData["participants"] ?: ""
-    val scheme     = if (type == "group_call") "group-call" else "call"
+    val scheme       = if (type == "group_call") "group-call" else "call"
 
-    // Try TelecomManager first (system-level call, works on lock screen)
     val telecomUsed = tryTelecomIncomingCall(
       callId, callerName, callerId, calleeId, callType, groupId, participants, scheme
     )
-
-    // Fall back to full-screen notification if TelecomManager fails
     if (!telecomUsed) {
       showIncomingCallNotification(
         callId, callerName, callType, type, scheme,
@@ -74,15 +68,12 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
         android.content.ComponentName(this, HowFarConnectionService::class.java),
         "HowFarMessenger"
       )
-
-      // Register phone account if not already registered
       if (telecomManager.getPhoneAccount(handle) == null) {
         val account = PhoneAccount.builder(handle, "HowFar Messenger")
           .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
           .build()
         telecomManager.registerPhoneAccount(account)
       }
-
       val extras = Bundle().apply {
         putString("callId",       callId)
         putString("callerName",   callerName)
@@ -97,7 +88,6 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
           else VideoProfile.STATE_AUDIO_ONLY)
         putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
       }
-
       telecomManager.addNewIncomingCall(handle, extras)
       true
     } catch (e: Exception) {
@@ -119,21 +109,17 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
         "&groupId=" + Uri.encode(groupId) +
         "&participants=" + Uri.encode(participants)
     )
-
-    val launchIntent = Intent(this, MainActivity::class.java).apply {
+    val launchIntent = Intent(this, ScreenUnlockActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       setData(uri)
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
-
     val fullScreenIntent = PendingIntent.getActivity(
       this, callId.hashCode(), launchIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-
     val notificationManager = getSystemService(NotificationManager::class.java)
     val channelId = "calls"
-
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = NotificationChannel(
         channelId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH
@@ -143,13 +129,11 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
         setSound(
           RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
           AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .build()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
         )
       }
       notificationManager.createNotificationChannel(channel)
     }
-
     val label = if (type == "group_call") "Group Call" else "Incoming Call"
     val notification = NotificationCompat.Builder(this, channelId)
       .setSmallIcon(android.R.drawable.sym_call_incoming)
@@ -163,28 +147,78 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       .setAutoCancel(true)
       .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
       .build()
-
     notificationManager.notify(callId.hashCode(), notification)
   }
 }
 `;
 }
 
+// ── ScreenUnlockActivity.kt ───────────────────────────────────────────────
+// Transparent activity — turns screen on, dismisses swipe-lock, then
+// forwards to MainActivity. Same pattern WhatsApp uses.
+function screenUnlockActivitySource(packageName) {
+  return `package ${packageName}
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+
+class ScreenUnlockActivity : Activity() {
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(true)
+      setTurnScreenOn(true)
+    } else {
+      @Suppress("DEPRECATION")
+      window.addFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+      )
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+      km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+        override fun onDismissSucceeded() { forward() }
+        override fun onDismissCancelled()  { forward() }
+        override fun onDismissError()      { forward() }
+      })
+    } else {
+      forward()
+    }
+  }
+
+  private fun forward() {
+    val data = intent?.data
+    val mainIntent = Intent(this, MainActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      if (data != null) setData(data)
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    startActivity(mainIntent)
+    finish()
+  }
+}
+`;
+}
+
 // ── HowFarConnectionService.kt ───────────────────────────────────────────
-// Android Telecom ConnectionService — makes HowFar calls appear as
-// system-level calls, bypasses battery optimization and MIUI/Samsung kill.
 function connectionServiceSource(packageName) {
   return `package ${packageName}
 
-import android.net.Uri
 import android.os.Bundle
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
-import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
-import android.telecom.VideoProfile
-import android.content.Intent
 
 class HowFarConnectionService : ConnectionService() {
 
@@ -202,9 +236,7 @@ class HowFarConnectionService : ConnectionService() {
   override fun onCreateIncomingConnectionFailed(
     connectionManagerPhoneAccount: PhoneAccountHandle?,
     request: ConnectionRequest?
-  ) {
-    // Telecom rejected — fall back to notification (handled by FCM service)
-  }
+  ) { /* Telecom rejected — FCM service falls back to notification */ }
 
   override fun onCreateOutgoingConnection(
     connectionManagerPhoneAccount: PhoneAccountHandle?,
@@ -221,8 +253,6 @@ class HowFarConnectionService : ConnectionService() {
 }
 
 // ── HowFarConnection.kt ───────────────────────────────────────────────────
-// Represents a single call in the Android Telecom framework.
-// Tapping Answer/Decline on the system call UI triggers these callbacks.
 function connectionSource(packageName) {
   return `package ${packageName}
 
@@ -243,40 +273,28 @@ class HowFarConnection(
     audioModeIsVoip = true
   }
 
-  override fun onAnswer(videoState: Int) {
-    setActive()
-    navigateToCallScreen()
-  }
-
-  override fun onAnswer() {
-    setActive()
-    navigateToCallScreen()
-  }
+  override fun onAnswer(videoState: Int) { setActive(); navigateToCallScreen() }
+  override fun onAnswer()                { setActive(); navigateToCallScreen() }
 
   override fun onReject() {
-    setDisconnected(DisconnectCause(DisconnectCause.REJECTED))
-    destroy()
+    setDisconnected(DisconnectCause(DisconnectCause.REJECTED)); destroy()
   }
-
   override fun onDisconnect() {
-    setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
-    destroy()
+    setDisconnected(DisconnectCause(DisconnectCause.LOCAL)); destroy()
   }
-
   override fun onAbort() {
-    setDisconnected(DisconnectCause(DisconnectCause.UNKNOWN))
-    destroy()
+    setDisconnected(DisconnectCause(DisconnectCause.UNKNOWN)); destroy()
   }
 
   private fun navigateToCallScreen() {
-    val callId     = extras.getString("callId", "")
-    val callerName = extras.getString("callerName", "Unknown")
-    val callerId   = extras.getString("callerId", "")
-    val calleeId   = extras.getString("calleeId", "")
-    val callType   = extras.getString("callType", "voice")
-    val groupId    = extras.getString("groupId", "")
+    val callId       = extras.getString("callId", "")
+    val callerName   = extras.getString("callerName", "Unknown")
+    val callerId     = extras.getString("callerId", "")
+    val calleeId     = extras.getString("calleeId", "")
+    val callType     = extras.getString("callType", "voice")
+    val groupId      = extras.getString("groupId", "")
     val participants = extras.getString("participants", "")
-    val scheme     = extras.getString("scheme", "call")
+    val scheme       = extras.getString("scheme", "call")
 
     val uri = Uri.parse(
       "howfar://\$scheme?callId=" + Uri.encode(callId) +
@@ -287,8 +305,8 @@ class HowFarConnection(
         "&groupId=" + Uri.encode(groupId) +
         "&participants=" + Uri.encode(participants)
     )
-
-    val intent = Intent(context, MainActivity::class.java).apply {
+    // Route through ScreenUnlockActivity so the screen unlocks first
+    val intent = Intent(context, ScreenUnlockActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       setData(uri)
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -299,12 +317,12 @@ class HowFarConnection(
 `;
 }
 
+// ─────────────────────────────────────────────────────────────────────────
 module.exports = function withIncomingCall(config) {
-  // ── Manifest modifications ───────────────────────────────────────────
+
   config = withAndroidManifest(config, modConfig => {
     const manifest = modConfig.modResults.manifest;
 
-    // Permissions
     ensurePermission(manifest, 'android.permission.WAKE_LOCK');
     ensurePermission(manifest, 'android.permission.USE_FULL_SCREEN_INTENT');
     ensurePermission(manifest, 'android.permission.MANAGE_OWN_CALLS');
@@ -313,7 +331,7 @@ module.exports = function withIncomingCall(config) {
 
     const application = manifest.application?.[0];
 
-    // MainActivity — show on lock screen, turn screen on
+    // MainActivity — wake screen on incoming deep link
     const mainActivity = application?.activity?.find(
       a => a?.$?.['android:name'] === '.MainActivity'
     );
@@ -341,16 +359,31 @@ module.exports = function withIncomingCall(config) {
       mainActivity['intent-filter'] = intentFilters;
     }
 
+    // ScreenUnlockActivity — transparent, dismisses lock, forwards to main
+    const activities = application?.activity || [];
+    if (!activities.some(a => a?.$?.['android:name'] === '.ScreenUnlockActivity')) {
+      activities.push({
+        $: {
+          'android:name': '.ScreenUnlockActivity',
+          'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
+          'android:showWhenLocked': 'true',
+          'android:turnScreenOn': 'true',
+          'android:exported': 'false',
+        },
+      });
+    }
+    if (application) application.activity = activities;
+
     const services = application?.service || [];
 
-    // Remove ExpoFirebaseMessagingService — our service handles FCM
+    // Remove Expo's FCM service — ours handles it
     const expoIdx = services.findIndex(s =>
       s?.$?.['android:name'] ===
       'expo.modules.notifications.service.ExpoFirebaseMessagingService'
     );
     if (expoIdx !== -1) services.splice(expoIdx, 1);
 
-    // FCM service
+    // Our FCM service
     if (!services.some(s => s?.$?.['android:name'] === '.IncomingCallMessagingService')) {
       services.push({
         $: {
@@ -365,7 +398,7 @@ module.exports = function withIncomingCall(config) {
       });
     }
 
-    // ConnectionService — the key to system-level call UI
+    // Telecom ConnectionService
     if (!services.some(s => s?.$?.['android:name'] === '.HowFarConnectionService')) {
       services.push({
         $: {
@@ -383,7 +416,7 @@ module.exports = function withIncomingCall(config) {
     return modConfig;
   });
 
-  // ── Write Kotlin source files ────────────────────────────────────────
+  // Write all 4 Kotlin source files
   return withDangerousMod(config, ['android', async modConfig => {
     const packageName = config.android?.package;
     if (!packageName) return modConfig;
@@ -398,6 +431,10 @@ module.exports = function withIncomingCall(config) {
     fs.writeFileSync(
       path.join(sourceDir, 'IncomingCallMessagingService.kt'),
       incomingCallServiceSource(packageName)
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'ScreenUnlockActivity.kt'),
+      screenUnlockActivitySource(packageName)
     );
     fs.writeFileSync(
       path.join(sourceDir, 'HowFarConnectionService.kt'),
