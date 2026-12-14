@@ -16,6 +16,8 @@ import SettingsScreen from '../screens/SettingsScreen';
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupChatScreen from '../screens/GroupChatScreen';
 import CallHistoryScreen from '../screens/CallHistoryScreen';
+import SpreadsheetScreen from '../screens/SpreadsheetScreen';
+import MediaEditorScreen from '../screens/MediaEditorScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -108,6 +110,8 @@ function MainStack({ user }) {
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="Call" component={CallScreen} />
       <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
+      <Stack.Screen name="Spreadsheet" component={SpreadsheetScreen} />
+      <Stack.Screen name="MediaEditor" component={MediaEditorScreen} />
     </Stack.Navigator>
   );
 }

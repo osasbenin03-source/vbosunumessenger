@@ -3,6 +3,7 @@ import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform,
   Alert, Linking, Image, ImageBackground, Modal, ScrollView, TextInput, Clipboard, Dimensions, AppState, Share,
+  Keyboard, ActivityIndicator,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,6 +12,7 @@ import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
+import * as MediaLibrary from 'expo-media-library';
 import UnicodeText from '../i18n/UnicodeText';
 import {
   doc, updateDoc, getDoc, onSnapshot, serverTimestamp, arrayUnion, arrayRemove,
@@ -80,6 +82,18 @@ export default function ChatScreen({ navigation, route }) {
   // Document preview state
   const [pendingDoc, setPendingDoc] = useState(null);
   const [showDocPreview, setShowDocPreview] = useState(false);
+
+  // Pending media preview — picked media waits here until Send is pressed
+  const [pendingMedia, setPendingMedia] = useState(null); // { uri, type, name }
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [sendingMedia, setSendingMedia] = useState(false);
+
+  // Calculator panel (replaces the emoji picker button)
+  const [showCalculator, setShowCalculator] = useState(false);
+  const [calc, setCalc] = useState({ display: '0', prev: null, op: null, fresh: true });
+
+  // Media action sheet (tap an image/video bubble)
+  const [mediaSheetMsg, setMediaSheetMsg] = useState(null);
 
   // GIF modal state
   const [showGifModal, setShowGifModal] = useState(false);
@@ -282,6 +296,11 @@ export default function ChatScreen({ navigation, route }) {
   // ── Send ──────────────────────────────────────────────────────────────────
 
   async function handleSend() {
+    // Pending media always wins — it only sends on this explicit press
+    if (pendingMedia) {
+      await sendPendingMedia();
+      return;
+    }
     const t = text.trim();
     if (!t || !user?.uid) return;
     if (isBlocked) return;
@@ -346,20 +365,16 @@ export default function ChatScreen({ navigation, route }) {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.All,
-      quality: 0.7,
+      quality: 0.6,
     });
     if (result.canceled) return;
-    setUploading(true);
-    try {
-      const asset = result.assets[0];
-      const type = asset.type === 'video' ? 'video' : 'image';
-      const url = await uploadMedia(asset.uri, type, chatId);
-      await sendMessage(chatId, { senderId: user.uid, text: '', type, mediaUrl: url });
-    } catch (err) {
-      Alert.alert('Upload failed', err.message);
-    } finally {
-      setUploading(false);
-    }
+    const asset = result.assets[0];
+    setUploadPercent(0);
+    setPendingMedia({
+      uri: asset.uri,
+      type: asset.type === 'video' ? 'video' : 'image',
+      name: asset.fileName || null,
+    });
   }
 
   async function handleCamera() {
@@ -370,18 +385,45 @@ export default function ChatScreen({ navigation, route }) {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
+      quality: 0.6,
     });
     if (result.canceled) return;
-    setUploading(true);
+    const asset = result.assets[0];
+    setUploadPercent(0);
+    setPendingMedia({ uri: asset.uri, type: 'image', name: asset.fileName || null });
+  }
+
+  function cancelPendingMedia() {
+    if (sendingMedia) return;
+    setPendingMedia(null);
+    setUploadPercent(0);
+  }
+
+  async function sendPendingMedia() {
+    if (!pendingMedia || sendingMedia || !user?.uid || isBlocked) return;
+    setSendingMedia(true);
+    setUploadPercent(0);
+    const caption = text.trim();
+    setText('');
+    const media = pendingMedia;
     try {
-      const asset = result.assets[0];
-      const url = await uploadMedia(asset.uri, 'image', chatId);
-      await sendMessage(chatId, { senderId: user.uid, text: '', type: 'image', mediaUrl: url });
+      const url = await uploadMedia(media.uri, media.type, chatId, media.name, progress => {
+        setUploadPercent(typeof progress?.percent === 'number' ? progress.percent : 0);
+      });
+      await sendMessage(chatId, {
+        senderId: user.uid,
+        text: caption,
+        type: media.type,
+        mediaUrl: url,
+        fileName: media.name,
+      });
+      setPendingMedia(null);
+      setUploadPercent(0);
     } catch (err) {
+      setText(caption); // don't lose the caption on failure
       Alert.alert('Upload failed', err.message);
     } finally {
-      setUploading(false);
+      setSendingMedia(false);
     }
   }
 
@@ -592,6 +634,12 @@ export default function ChatScreen({ navigation, route }) {
     setShowContextMenu(false);
     const msg = contextMsg;
     setContextMsg(null);
+    deleteMessage(msg);
+  }
+
+  function deleteMessage(msg) {
+    if (!msg) return;
+    setMediaSheetMsg(null);
     const now = Date.now();
     const created = msg.createdAt?.seconds ? msg.createdAt.seconds * 1000 : 0;
     if (msg.senderId !== user?.uid) return;
@@ -615,6 +663,124 @@ export default function ChatScreen({ navigation, route }) {
     Clipboard.setString(contextMsg.text || '');
     setShowContextMenu(false);
     setContextMsg(null);
+  }
+
+  // ── In-chat calculator ────────────────────────────────────────────────────
+
+  function formatCalcResult(value) {
+    if (!isFinite(value)) return 'Error';
+    return String(Number(value.toFixed(10)));
+  }
+
+  function calcApply(a, b, op) {
+    switch (op) {
+      case '+': return a + b;
+      case '-': return a - b;
+      case '×': return a * b;
+      case '÷': return b === 0 ? NaN : a / b;
+      default: return b;
+    }
+  }
+
+  function calcPress(key) {
+    setCalc(prev => {
+      const { display, prev, op, fresh } = prev;
+      if (key === 'C') return { display: '0', prev: null, op: null, fresh: true };
+      if (key === '⌫') {
+        if (fresh || display === '0' || display.length <= 1) {
+          return { display: '0', prev, op, fresh: true };
+        }
+        return { display: display.slice(0, -1), prev, op, fresh: false };
+      }
+      if (/^[0-9]$/.test(key)) {
+        if (!fresh && display.replace(/[-.]/g, '').length >= 15) return prev;
+        const next = fresh || display === '0' ? key : display + key;
+        return { display: next, prev, op, fresh: false };
+      }
+      if (key === '.') {
+        if (fresh || display === '0') return { display: '0.', prev, op, fresh: false };
+        if (display.includes('.')) return prev;
+        return { display: display + '.', prev, op, fresh: false };
+      }
+      if (key === '+' || key === '-' || key === '×' || key === '÷') {
+        if (op !== null && prev !== null && !fresh) {
+          const result = calcApply(parseFloat(prev), parseFloat(display), op);
+          return { display: formatCalcResult(result), prev: formatCalcResult(result), op: key, fresh: true };
+        }
+        return { display, prev: display, op: key, fresh: true };
+      }
+      if (key === '=') {
+        if (op === null || prev === null) return { display, prev: null, op: null, fresh: true };
+        const result = calcApply(parseFloat(prev), parseFloat(display), op);
+        return { display: formatCalcResult(result), prev: null, op: null, fresh: true };
+      }
+      return prev;
+    });
+  }
+
+  function calcInsertToChat() {
+    const value = calc.display === 'Error' ? '' : calc.display;
+    if (value) setText(t => (t ? `${t} ${value}` : value));
+    setShowCalculator(false);
+  }
+
+  // ── Media action sheet (tap image / video) ────────────────────────────────
+
+  function openMediaSheet(item) {
+    if (!item?.mediaUrl) return;
+    setMediaSheetMsg(item);
+  }
+
+  async function localizeMediaUri(item) {
+    const url = item.type === 'gif' ? item.gifUrl : item.mediaUrl;
+    if (!url) return null;
+    if (url.startsWith('file://') || url.startsWith('content://')) return url;
+    const extMatch = url.split('?')[0].match(/\.([a-z0-9]+)$/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : (item.type === 'video' ? 'mp4' : 'jpg');
+    const dest = `${FileSystem.cacheDirectory}howfar_media_${Date.now()}.${ext}`;
+    const dl = await FileSystem.downloadAsync(url, dest);
+    return dl?.uri || dest;
+  }
+
+  async function saveMediaToDevice(item) {
+    setMediaSheetMsg(null);
+    try {
+      const { status } = await MediaLibrary.requestPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Allow photo/video access to save to your gallery.');
+        return;
+      }
+      const local = await localizeMediaUri(item);
+      if (!local) throw new Error('Media unavailable');
+      await MediaLibrary.saveToLibraryAsync(local);
+      Alert.alert('Saved', 'Saved to your device gallery.');
+    } catch (err) {
+      Alert.alert('Save failed', err.message || 'Could not save this media.');
+    }
+  }
+
+  async function shareMedia(item) {
+    setMediaSheetMsg(null);
+    try {
+      const local = await localizeMediaUri(item);
+      if (local) {
+        await Share.share({ url: local, message: 'Shared from HowFar Messenger' });
+      } else {
+        await Share.share({ message: item.mediaUrl || '' });
+      }
+    } catch (_) {
+      Share.share({ message: item.mediaUrl || '' }).catch(() => {});
+    }
+  }
+
+  function editMedia(item) {
+    setMediaSheetMsg(null);
+    navigation.navigate('MediaEditor', {
+      uri: item.mediaUrl,
+      type: item.type,
+      chatId,
+      messageId: item.id,
+    });
   }
 
   async function saveDisappearingSetting(value) {
@@ -778,10 +944,9 @@ export default function ChatScreen({ navigation, route }) {
         videoMaxDuration: 60,
       });
       if (result.canceled) return;
-      setUploading(true);
       const asset = result.assets[0];
-      const url = await uploadMedia(asset.uri, 'video', chatId);
-      await sendMessage(chatId, { senderId: user.uid, text: '', type: 'video', mediaUrl: url });
+      setUploadPercent(0);
+      setPendingMedia({ uri: asset.uri, type: 'video', name: asset.fileName || null });
     } catch (err) {
       Alert.alert('Error', 'Could not send video note: ' + err.message);
     } finally {
@@ -857,16 +1022,47 @@ export default function ChatScreen({ navigation, route }) {
             )}
 
             {item.type === 'image' && item.mediaUrl && (
-              <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
+              <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={() => openMediaSheet(item)}
+                onLongPress={() => {
+                  Alert.alert('Image options', '', [
+                    { text: '✏️ Edit', onPress: () => navigation.navigate('MediaEditor', { uri: item.mediaUrl, type: item.type, chatId, uploadMedia, sendMessage }) },
+                    { text: '💾 Save to device', onPress: () => saveMediaToDevice(item) },
+                    { text: '📤 Share', onPress: () => shareMedia(item) },
+                    { text: 'Cancel', style: 'cancel' },
+                  ]);
+                }}
+                delayLongPress={350}
+              >
+                <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
+              </TouchableOpacity>
             )}
             {item.type === 'video' && item.mediaUrl && (
-              <Video
-                source={{ uri: item.mediaUrl }}
-                style={styles.msgVideo}
-                resizeMode="cover"
-                useNativeControls
-                shouldPlay={false}
-              />
+              <View>
+                <Video
+                  source={{ uri: item.mediaUrl }}
+                  style={styles.msgVideo}
+                  resizeMode="cover"
+                  useNativeControls
+                  shouldPlay={false}
+                />
+                <TouchableOpacity
+                  style={styles.msgVideoMenuBtn}
+                  onPress={() => openMediaSheet(item)}
+                  onLongPress={() => {
+                    Alert.alert('Video options', '', [
+                      { text: '✏️ Edit', onPress: () => navigation.navigate('MediaEditor', { uri: item.mediaUrl, type: item.type, chatId, uploadMedia, sendMessage }) },
+                      { text: '💾 Save to device', onPress: () => saveMediaToDevice(item) },
+                      { text: '📤 Share', onPress: () => shareMedia(item) },
+                      { text: 'Cancel', style: 'cancel' },
+                    ]);
+                  }}
+                  delayLongPress={350}
+                >
+                  <Ionicons name="ellipsis-vertical" size={16} color="#E8F4F8" />
+                </TouchableOpacity>
+              </View>
             )}
             {item.type === 'gif' && item.gifUrl && (
               <Image source={{ uri: item.gifUrl }} style={{ width: 200, height: 150, borderRadius: 8 }} resizeMode="cover" />
@@ -1154,16 +1350,116 @@ export default function ChatScreen({ navigation, route }) {
         </View>
       )}
 
-      {/* Video note shortcut */}
-      <TouchableOpacity style={styles.videoNoteBtn} onPress={handleVideoNote}>
-        <Ionicons name="videocam-outline" size={16} color="#00A86B" />
-        <Text style={styles.videoNoteBtnText}>Record video note</Text>
-      </TouchableOpacity>
+      {/* Video note shortcut and Calculator button — symmetric row */}
+      <View style={styles.aboveInputRow}>
+        <TouchableOpacity style={styles.videoNoteBtn} onPress={handleVideoNote}>
+          <Ionicons name="videocam-outline" size={16} color="#00A86B" />
+          <Text style={styles.videoNoteBtnText}>Record video note</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.calculatorBtn}
+          onPress={() => {
+            navigation.navigate('Spreadsheet', {
+              chatId,
+              onSend: (formattedText) => { setText(formattedText); },
+            });
+          }}
+        >
+          <Ionicons name="grid-outline" size={16} color="#00A86B" />
+          <Text style={styles.calculatorBtnText}>🔢 Calculator</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Pending media preview — media sends only when Send is pressed */}
+      {pendingMedia && (
+        <View style={styles.pendingBar}>
+          <View style={styles.pendingThumbWrap}>
+            {pendingMedia.type === 'video' ? (
+              <View style={styles.pendingVideoThumb}>
+                <Ionicons name="videocam" size={26} color="#E8F4F8" />
+              </View>
+            ) : (
+              <Image source={{ uri: pendingMedia.uri }} style={styles.pendingThumb} resizeMode="cover" />
+            )}
+            {sendingMedia && (
+              <View style={styles.pendingOverlay}>
+                <Text style={styles.pendingOverlayText}>{uploadPercent}%</Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.pendingInfo}>
+            <Text style={styles.pendingTitle}>
+              {pendingMedia.type === 'video' ? 'Video ready to send' : 'Photo ready to send'}
+            </Text>
+            <Text style={styles.pendingSub}>
+              {sendingMedia ? `Uploading… ${uploadPercent}%` : 'Press the green send button to send'}
+            </Text>
+            {sendingMedia && (
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${Math.max(4, uploadPercent)}%` }]} />
+              </View>
+            )}
+          </View>
+          <TouchableOpacity style={styles.pendingCancel} onPress={cancelPendingMedia}>
+            <Ionicons name="close" size={20} color="#E8F4F8" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* In-chat calculator panel — toggled by the emoji button */}
+      {showCalculator && (
+        <View style={styles.calcPanel}>
+          <View style={styles.calcDisplayWrap}>
+            <Text style={styles.calcDisplay} numberOfLines={1} adjustsFontSizeToFit>
+              {calc.display}
+            </Text>
+          </View>
+          {[
+            ['7', '8', '9', '÷'],
+            ['4', '5', '6', '×'],
+            ['1', '2', '3', '-'],
+            ['C', '0', '=', '+'],
+          ].map((row, rowIndex) => (
+            <View key={`calcRow${rowIndex}`} style={styles.calcRow}>
+              {row.map(key => {
+                const isOp = key === '÷' || key === '×' || key === '-' || key === '+' || key === '=';
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    style={[styles.calcKey, isOp && styles.calcKeyOp]}
+                    onPress={() => calcPress(key)}
+                  >
+                    <Text style={[styles.calcKeyText, isOp && styles.calcKeyOpText]}>{key}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ))}
+          <View style={styles.calcRow}>
+            <TouchableOpacity style={[styles.calcKey, styles.calcKeyOp]} onPress={() => calcPress('⌫')}>
+              <Ionicons name="backspace-outline" size={20} color="#00A86B" />
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.calcKey, styles.calcKeyOp]} onPress={() => calcPress('.')}>
+              <Text style={[styles.calcKeyText, styles.calcKeyOpText]}>.</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.calcSendBtn} onPress={calcInsertToChat}>
+              <Text style={styles.calcSendText}>→ Chat</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       <View style={[styles.inputRow, isBlocked && { opacity: 0.4 }]}>
-        {/* Emoji picker */}
-        <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) Alert.alert('Emoji', 'Emoji picker coming soon'); }}>
-          <Ionicons name="happy-outline" size={24} color="#4a7fa5" />
+        {/* Calculator toggle (was emoji picker) */}
+        <TouchableOpacity
+          style={styles.iconBtn}
+          onPress={() => {
+            if (isBlocked) return;
+            if (!showCalculator) Keyboard.dismiss();
+            setShowCalculator(v => !v);
+          }}
+        >
+          <Ionicons name={showCalculator ? 'calculator-outline' : 'happy-outline'} size={24} color="#4a7fa5" />
         </TouchableOpacity>
         {/* Text input */}
         <TransliteratingInput
@@ -1187,9 +1483,11 @@ export default function ChatScreen({ navigation, route }) {
           <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
         </TouchableOpacity>
         {/* Send / mic */}
-        {text.trim() ? (
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isBlocked}>
-            <Ionicons name="send" size={20} color="#fff" />
+        {(text.trim() || pendingMedia) ? (
+          <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isBlocked || sendingMedia}>
+            {sendingMedia
+              ? <ActivityIndicator size="small" color="#fff" />
+              : <Ionicons name="send" size={20} color="#fff" />}
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
@@ -1253,6 +1551,56 @@ export default function ChatScreen({ navigation, route }) {
               <Text style={styles.contextItemText}>Copy</Text>
             </TouchableOpacity>
           </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Media Action Sheet (tap image/video) ─────────────────────────── */}
+      <Modal
+        visible={!!mediaSheetMsg}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMediaSheetMsg(null)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setMediaSheetMsg(null)}
+        >
+          {mediaSheetMsg && (
+            <View style={styles.contextMenuBox}>
+              <View style={styles.mediaSheetThumbWrap}>
+                {mediaSheetMsg.type === 'video' ? (
+                  <View style={styles.pendingVideoThumb}>
+                    <Ionicons name="videocam" size={26} color="#E8F4F8" />
+                  </View>
+                ) : (
+                  <Image
+                    source={{ uri: mediaSheetMsg.mediaUrl || mediaSheetMsg.gifUrl }}
+                    style={styles.mediaSheetThumb}
+                    resizeMode="cover"
+                  />
+                )}
+              </View>
+              <TouchableOpacity style={styles.contextItem} onPress={() => editMedia(mediaSheetMsg)}>
+                <Ionicons name="create-outline" size={20} color="#E8F4F8" />
+                <Text style={styles.contextItemText}>✏️  Edit</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.contextItem} onPress={() => saveMediaToDevice(mediaSheetMsg)}>
+                <Ionicons name="download-outline" size={20} color="#E8F4F8" />
+                <Text style={styles.contextItemText}>💾  Save to device</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.contextItem} onPress={() => shareMedia(mediaSheetMsg)}>
+                <Ionicons name="share-social-outline" size={20} color="#E8F4F8" />
+                <Text style={styles.contextItemText}>📤  Share</Text>
+              </TouchableOpacity>
+              {mediaSheetMsg.senderId === user?.uid && (
+                <TouchableOpacity style={styles.contextItem} onPress={() => deleteMessage(mediaSheetMsg)}>
+                  <Ionicons name="trash-outline" size={20} color="#ff4444" />
+                  <Text style={[styles.contextItemText, { color: '#ff4444' }]}>🗑️  Delete</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
         </TouchableOpacity>
       </Modal>
 
@@ -1740,6 +2088,76 @@ const styles = StyleSheet.create({
     justifyContent: 'center', alignItems: 'center',
   },
 
+  // Pending media preview bar
+  pendingBar: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#0d1b2a', paddingHorizontal: 12, paddingVertical: 10, gap: 10,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
+  },
+  pendingThumbWrap: { position: 'relative' },
+  pendingThumb: { width: 64, height: 64, borderRadius: 8 },
+  pendingVideoThumb: {
+    width: 64, height: 64, borderRadius: 8, backgroundColor: '#0f2033',
+    justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
+  },
+  pendingOverlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    borderRadius: 8, backgroundColor: 'rgba(6,13,20,0.7)',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  pendingOverlayText: { color: '#00A86B', fontSize: 13, fontWeight: 'bold' },
+  pendingInfo: { flex: 1 },
+  pendingTitle: { color: '#E8F4F8', fontSize: 13, fontWeight: '600', marginBottom: 2 },
+  pendingSub: { color: '#4a7fa5', fontSize: 11 },
+  progressTrack: {
+    height: 4, borderRadius: 2, marginTop: 8,
+    backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden',
+  },
+  progressFill: { height: 4, backgroundColor: '#00A86B' },
+  pendingCancel: {
+    width: 32, height: 32, borderRadius: 16,
+    backgroundColor: '#0f2033', justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
+  },
+
+  // Calculator panel (Midnight Blue theme)
+  calcPanel: {
+    backgroundColor: '#0d1b2a',
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
+    padding: 12, paddingBottom: 8,
+  },
+  calcDisplayWrap: {
+    backgroundColor: '#0f2033', borderRadius: 10,
+    borderWidth: 1, borderColor: 'rgba(0,168,107,0.3)',
+    paddingHorizontal: 14, paddingVertical: 10, marginBottom: 10,
+  },
+  calcDisplay: { color: '#E8F4F8', fontSize: 28, fontWeight: '600', textAlign: 'right' },
+  calcRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  calcKey: {
+    flex: 1, height: 44, borderRadius: 10,
+    backgroundColor: '#0f2033', justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)',
+  },
+  calcKeyOp: { backgroundColor: '#0d1b2a', borderColor: 'rgba(0,168,107,0.4)' },
+  calcKeyText: { color: '#E8F4F8', fontSize: 18, fontWeight: '600' },
+  calcKeyOpText: { color: '#00A86B' },
+  calcSendBtn: {
+    flex: 2, height: 44, borderRadius: 10, backgroundColor: '#00A86B',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  calcSendText: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
+
+  // Media action sheet
+  mediaSheetThumbWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: 12 },
+  mediaSheetThumb: { width: 160, height: 120, borderRadius: 10 },
+  msgVideoMenuBtn: {
+    position: 'absolute', top: 6, right: 6,
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: 'rgba(6,13,20,0.75)',
+    justifyContent: 'center', alignItems: 'center',
+  },
+
   modalOverlay: {
     flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center', alignItems: 'center',
@@ -1879,16 +2297,29 @@ const styles = StyleSheet.create({
   callBubbleTitle: { fontSize: 14, fontWeight: '600', color: '#E8F4F8' },
   callBubbleSub: { fontSize: 12, color: '#4a7fa5', marginTop: 2 },
 
-  // Video note button
+  // Video note button (and calculator button row)
+  aboveInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0d1b2a',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.07)',
+  },
   videoNoteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 7,
-    backgroundColor: '#0d1b2a',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.07)',
   },
   videoNoteBtnText: { fontSize: 13, color: '#00A86B' },
+  calculatorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  calculatorBtnText: { fontSize: 13, color: '#00A86B' },
 });
