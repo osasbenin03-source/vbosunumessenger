@@ -56,8 +56,7 @@
       "expo-image-picker",
       "expo-document-picker",
       "expo-location",
-      "expo-av",
-      "./plugins/withIncomingCall"
+      "expo-av"
     ],
     "extra": {
       "eas": {
