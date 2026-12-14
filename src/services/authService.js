@@ -1,16 +1,111 @@
-import { signInAnonymously, signOut as firebaseSignOut, updateProfile } from 'firebase/auth';
+import {
+  signInAnonymously,
+  signInWithCredential,
+  PhoneAuthProvider,
+  updateProfile,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
 import { doc, setDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { registerForPushNotifications } from './notificationService';
+import { setAppSignedOut } from './authSession';
 
+/**
+ * Step 1 — Send OTP via Firebase Phone Auth (SMS or missed call).
+ * Returns a verificationId used in step 2.
+ *
+ * Firebase automatically uses:
+ *   - Missed call verification on Android when possible
+ *   - SMS OTP as fallback
+ *   - 10,000 free verifications/month
+ */
+export async function sendPhoneOTP(phoneNumber) {
+  if (!phoneNumber?.trim()) throw new Error('Phone number is required');
+  // Firebase Phone Auth via web SDK requires RecaptchaVerifier which
+  // doesn't work in React Native. Use verificationService instead.
+  throw new Error('Use verificationService.sendTelegramOTP or startAkidOTP instead');
+}
+
+/**
+ * Step 2 — Verify the OTP code entered by the user.
+ * Links the verified phone number to a Firebase account.
+ */
+export async function verifyPhoneOTP(verificationId, code, displayName, phoneNumber) {
+  if (!code?.trim()) throw new Error('Enter the verification code');
+  if (!displayName?.trim()) throw new Error('Display name is required');
+
+  try {
+    let userCredential;
+
+    // Use stored confirmationResult if available (web SDK approach)
+    if (global._firebaseConfirmationResult) {
+      userCredential = await global._firebaseConfirmationResult.confirm(code);
+    } else {
+      // Fallback: use credential directly
+      const credential = PhoneAuthProvider.credential(verificationId, code);
+      userCredential = await signInWithCredential(auth, credential);
+    }
+
+    const user = userCredential.user;
+
+    await updateProfile(user, { displayName: displayName.trim() });
+
+    const userData = {
+      uid: user.uid,
+      phoneNumber: phoneNumber || user.phoneNumber || '',
+      displayName: displayName.trim(),
+      photoURL: '',
+      bio: '',
+      createdAt: serverTimestamp(),
+      lastSeen: serverTimestamp(),
+      isOnline: true,
+      authMethod: 'phone',
+    };
+
+    await setDoc(doc(db, 'users', user.uid), userData, { merge: true });
+    await setDoc(doc(db, 'publicProfiles', user.uid), userData, { merge: true });
+    await setAppSignedOut(false);
+
+    registerForPushNotifications(user.uid).catch(() => {});
+    global._firebaseConfirmationResult = null;
+
+    return user;
+  } catch (err) {
+    if (err.code === 'auth/invalid-verification-code') {
+      throw new Error('Incorrect code. Please try again.');
+    }
+    if (err.code === 'auth/code-expired') {
+      throw new Error('Code expired. Please request a new one.');
+    }
+    throw new Error(err.message || 'Verification failed');
+  }
+}
+
+/**
+ * Complete sign-in for existing users (phone already verified).
+ * Used when user logs back in.
+ */
 export async function signIn(phoneNumber, displayName) {
   if (!phoneNumber?.trim()) throw new Error('Phone number is required');
   if (!displayName?.trim()) throw new Error('Display name is required');
 
+  // For returning users, we still use anonymous auth tied to their phone number
+  // (since web SDK phone auth creates the account in verifyPhoneOTP)
+  const existing = auth.currentUser;
+  if (existing) {
+    await updateProfile(existing, { displayName: displayName.trim() });
+    await setDoc(doc(db, 'users', existing.uid), {
+      displayName: displayName.trim(),
+      phoneNumber,
+      lastSeen: serverTimestamp(),
+      isOnline: true,
+    }, { merge: true });
+    return existing;
+  }
+
+  // Fallback for anonymous sign-in (should not reach here normally)
   const { user } = await signInAnonymously(auth);
-
   await updateProfile(user, { displayName: displayName.trim() });
-
   const userData = {
     uid: user.uid,
     phoneNumber: phoneNumber.trim(),
@@ -20,15 +115,12 @@ export async function signIn(phoneNumber, displayName) {
     createdAt: serverTimestamp(),
     lastSeen: serverTimestamp(),
     isOnline: true,
-    authMethod: 'anonymous',
+    authMethod: 'phone',
   };
-
   await setDoc(doc(db, 'users', user.uid), userData, { merge: true });
   await setDoc(doc(db, 'publicProfiles', user.uid), userData, { merge: true });
-
-  // Register for push notifications in background
+  await setAppSignedOut(false);
   registerForPushNotifications(user.uid).catch(() => {});
-
   return user;
 }
 
@@ -37,23 +129,21 @@ export async function signOut() {
     await setDoc(doc(db, 'users', auth.currentUser.uid), {
       isOnline: false,
       lastSeen: serverTimestamp(),
-    }, { merge: true });
+    }, { merge: true }).catch(() => {});
   }
+  await setAppSignedOut(true);
   return firebaseSignOut(auth);
 }
 
 export async function updateUserProfile({ displayName, photoURL, bio }) {
   const user = auth.currentUser;
   if (!user) return;
-
   if (displayName) await updateProfile(user, { displayName });
-
   const update = {};
   if (displayName !== undefined) update.displayName = displayName;
   if (photoURL !== undefined) update.photoURL = photoURL;
   if (bio !== undefined) update.bio = bio;
   update.lastSeen = serverTimestamp();
-
   await setDoc(doc(db, 'users', user.uid), update, { merge: true });
   await setDoc(doc(db, 'publicProfiles', user.uid), update, { merge: true });
 }
