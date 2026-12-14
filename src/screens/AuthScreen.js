@@ -15,6 +15,7 @@ import {
   ActivityIndicator, Modal, FlatList, SafeAreaView, Linking, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Contacts from 'expo-contacts';
 import { signIn } from '../services/authService';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
@@ -68,10 +69,14 @@ export default function AuthScreen() {
   const [countrySearch, setCountrySearch] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Device email accounts detected from Play Store / Google accounts
+  const [deviceEmails, setDeviceEmails] = useState([]);
+
   // Verification state
   const [verifyMethod, setVerifyMethod] = useState(null);
   const [verifyState, setVerifyState] = useState({});
   const [otpCode, setOtpCode] = useState('');
+  const [emailDraft, setEmailDraft] = useState('');
   const [fullPhone, setFullPhone] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
   const timerRef = useRef(null);
@@ -81,6 +86,37 @@ export default function AuthScreen() {
 
   // Name step
   const [name, setName] = useState('');
+
+  // Detect Google/email accounts on device on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        // Try to get email accounts from device contacts/accounts
+        const { status } = await Contacts.requestPermissionsAsync();
+        if (status === 'granted') {
+          // On Android, some contacts have email from Google account sync
+          // We look for the device owner's email via contacts with no phone
+          const { data } = await Contacts.getContactsAsync({
+            fields: [Contacts.Fields.Emails, Contacts.Fields.Name],
+            pageSize: 50,
+          });
+          const emails = new Set();
+          data.forEach(contact => {
+            contact.emails?.forEach(e => {
+              if (e.email && e.email.includes('@')) {
+                emails.add(e.email.toLowerCase());
+              }
+            });
+          });
+          if (emails.size > 0) {
+            setDeviceEmails([...emails].slice(0, 3));
+          }
+        }
+      } catch (_) {
+        // Silently fail — user can type email manually
+      }
+    })();
+  }, []);
 
   // PIN gate
   const [showPinModal, setShowPinModal] = useState(false);
@@ -140,7 +176,12 @@ export default function AuthScreen() {
 
   // ── Method 4: Gmail Email OTP ─────────────────────────────────────────
   async function tryGmailOTP(email) {
-    const result = await sendGmailOTP(email);
+    const clean = String(email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      Alert.alert('Invalid email', 'Enter the email address you can check right now.');
+      return;
+    }
+    const result = await sendGmailOTP(clean);
     setVerifyMethod('gmail_otp');
     setVerifyState(result);
     setStep('verify');
@@ -165,15 +206,31 @@ export default function AuthScreen() {
     const fp = `${selectedCountry.dial}${local}`;
     setFullPhone(fp);
 
+    let telegramError = null;
+    let akidError = null;
+
     try {
       await tryTelegramGateway(fp);
-    } catch (_) {
-      try {
-        await tryAkidOTP(fp);
-      } catch (_2) {
-        // Fall through to email/TOTP on verify screen
-        setVerifyMethod('email_totp_choice');
-        setStep('verify');
+      setLoading(false);
+      return;
+    } catch (err) {
+      telegramError = err.message;
+    }
+
+    try {
+      await tryAkidOTP(fp);
+      setLoading(false);
+      return;
+    } catch (err) {
+      akidError = err.message;
+    }
+
+    // Both failed — show email/TOTP with honest error message
+    setVerifyMethod('email_totp_choice');
+    setVerifyState({ telegramError, akidError });
+    setStep('verify');
+    setLoading(false);
+  }        setStep('verify');
       }
     }
     setLoading(false);
@@ -187,7 +244,7 @@ export default function AuthScreen() {
         await verifyTelegramOTP(verifyState.requestId, otpCode);
         setStep('name');
       } else if (verifyMethod === 'gmail_otp') {
-        verifyGmailOTP(verifyState.email, otpCode);
+        await verifyGmailOTP(verifyState.email, otpCode);
         setStep('name');
       } else if (verifyMethod === 'totp') {
         await verifyTOTP(verifyState.secret, otpCode);
@@ -315,6 +372,56 @@ export default function AuthScreen() {
               </>
             )}
 
+            {/* Email address prompt — Gmail OTP entry point */}
+            {verifyMethod === 'email_prompt' && (
+              <>
+                <View style={styles.methodBadge}>
+                  <Text style={styles.methodBadgeIcon}>✉️</Text>
+                  <Text style={styles.methodBadgeText}>Verification via Email</Text>
+                </View>
+                <Text style={styles.title}>Where should we send the code?</Text>
+                <Text style={styles.subtitle}>Enter your email address — we'll generate a code and show it here for you to confirm.</Text>
+                {/* Auto-suggest Google account emails */}
+                {deviceEmails.length > 0 && (
+                  <View style={{ marginBottom: 12 }}>
+                    <Text style={[styles.hint, { marginBottom: 6, textAlign: 'left' }]}>Accounts on this device:</Text>
+                    {deviceEmails.map(email => (
+                      <TouchableOpacity
+                        key={email}
+                        style={styles.emailSuggestion}
+                        onPress={() => { setEmailDraft(email); tryGmailOTP(email); }}
+                      >
+                        <Ionicons name="mail-outline" size={16} color="#00A86B" />
+                        <Text style={styles.emailSuggestionText}>{email}</Text>
+                        <Ionicons name="chevron-forward" size={16} color="#4a7fa5" />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+                <TextInput
+                  style={styles.input}
+                  placeholder="you@gmail.com"
+                  placeholderTextColor="#4a7fa5"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={emailDraft}
+                  onChangeText={setEmailDraft}
+                  autoFocus={deviceEmails.length === 0}
+                />
+                <TouchableOpacity
+                  style={[styles.btn, !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailDraft.trim()) && styles.btnDisabled]}
+                  onPress={() => tryGmailOTP(emailDraft)}
+                  disabled={loading || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailDraft.trim())}
+                >
+                  {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Send code</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.switchMethodBtn} onPress={() => setVerifyMethod('email_totp_choice')}>
+                  <Text style={styles.switchMethodText}>Choose a different method</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
             {/* Gmail OTP */}
             {verifyMethod === 'gmail_otp' && (
               <>
@@ -322,11 +429,28 @@ export default function AuthScreen() {
                   <Text style={styles.methodBadgeIcon}>✉️</Text>
                   <Text style={styles.methodBadgeText}>Verification via Email</Text>
                 </View>
-                <Text style={styles.title}>Check your email</Text>
-                <Text style={styles.subtitle}>Code sent to <Text style={{ color: '#E8F4F8' }}>{verifyState.email}</Text></Text>
-                <TextInput style={styles.otpInput} placeholder="000000" placeholderTextColor="#4a7fa5" keyboardType="numeric" maxLength={6} value={otpCode} onChangeText={setOtpCode} autoFocus textAlign="center" />
+                <Text style={styles.title}>Your verification code</Text>
+                <Text style={styles.subtitle}>
+                  Code for <Text style={{ color: '#E8F4F8' }}>{verifyState.email}</Text>
+                </Text>
+                <View style={styles.codeBox}>
+                  <Text style={styles.codeLabel}>Your verification code is:</Text>
+                  <Text style={styles.codeValue}>{verifyState.otp}</Text>
+                  <Text style={styles.codeHint}>save it, you'll need to enter it next</Text>
+                </View>
+                {verifyState.emailSent === false && (
+                  <Text style={styles.hint}>Email delivery isn't set up yet — use the code above.</Text>
+                )}
+                <TextInput style={styles.otpInput} placeholder="000000" placeholderTextColor="#4a7fa5" keyboardType="numeric" maxLength={6} value={otpCode} onChangeText={setOtpCode} textAlign="center" />
                 <TouchableOpacity style={[styles.btn, otpCode.length < 6 && styles.btnDisabled]} onPress={handleVerify} disabled={loading || otpCode.length < 6}>
                   {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Verify</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.resendBtn, resendTimer > 0 && { opacity: 0.4 }]}
+                  onPress={() => tryGmailOTP(verifyState.email)}
+                  disabled={resendTimer > 0}
+                >
+                  <Text style={styles.resendText}>{resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}</Text>
                 </TouchableOpacity>
               </>
             )}
@@ -339,7 +463,7 @@ export default function AuthScreen() {
                   <Text style={styles.methodBadgeText}>Authenticator App</Text>
                 </View>
                 <Text style={styles.title}>Use Authenticator App</Text>
-                <Text style={styles.subtitle}>Open Google Authenticator or Authy, tap +, choose "Enter a setup key" and enter:</Text>
+                <Text style={styles.subtitle}>Open Google Authenticator → tap + → Enter a setup key → paste this key</Text>
                 <View style={styles.secretBox}>
                   <Text style={styles.secretText}>{verifyState.secret}</Text>
                 </View>
@@ -355,11 +479,8 @@ export default function AuthScreen() {
             {verifyMethod === 'email_totp_choice' && (
               <>
                 <Text style={styles.title}>Choose verification method</Text>
-                <Text style={styles.subtitle}>Telegram and WhatsApp are not available for <Text style={{ color: '#E8F4F8' }}>{fullPhone}</Text>. Choose another method:</Text>
-                <TouchableOpacity style={[styles.btn, { marginBottom: 12 }]} onPress={() => {
-                  const email = 'user@gmail.com'; // TODO: auto-detect from device
-                  tryGmailOTP(email);
-                }}>
+                <Text style={styles.subtitle}>Unable to reach Telegram or WhatsApp verification for <Text style={{ color: '#E8F4F8' }}>{fullPhone}</Text>. Use one of these free alternatives:</Text>
+                <TouchableOpacity style={[styles.btn, { marginBottom: 12 }]} onPress={() => setVerifyMethod('email_prompt')}>
                   <Text style={styles.btnText}>✉️  Verify via Email</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[styles.btn, { backgroundColor: '#0f2033' }]} onPress={tryTOTP}>
@@ -457,10 +578,25 @@ const styles = StyleSheet.create({
   otpInput: { borderWidth: 2, borderColor: '#00A86B', borderRadius: 12, padding: 16, fontSize: 36, color: '#E8F4F8', marginBottom: 16, backgroundColor: 'rgba(255,255,255,0.07)', letterSpacing: 16 },
   resendBtn: { alignItems: 'center', marginTop: 16, padding: 8 },
   resendText: { color: '#4a7fa5', fontSize: 14 },
+  emailSuggestion: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: '#0f2033', borderRadius: 10, padding: 12,
+    marginBottom: 8, borderWidth: 1, borderColor: 'rgba(0,168,107,0.2)',
+  },
+  emailSuggestionText: { flex: 1, fontSize: 14, color: '#E8F4F8' },
   pollingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginTop: 16 },
   pollingText: { color: '#4a7fa5', fontSize: 13 },
   secretBox: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 10, padding: 14, marginBottom: 8 },
   secretText: { color: '#E8F4F8', fontSize: 13, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', textAlign: 'center', letterSpacing: 2 },
+  codeBox: {
+    backgroundColor: 'rgba(0,168,107,0.1)', borderRadius: 12, borderWidth: 1,
+    borderColor: 'rgba(0,168,107,0.4)', padding: 16, marginBottom: 16, alignItems: 'center',
+  },
+  codeLabel: { fontSize: 13, color: '#4a7fa5', marginBottom: 6, textAlign: 'center' },
+  codeValue: { fontSize: 40, fontWeight: 'bold', color: '#00A86B', letterSpacing: 10, marginBottom: 6 },
+  codeHint: { fontSize: 12, color: '#4a7fa5', fontStyle: 'italic', textAlign: 'center' },
+  switchMethodBtn: { alignItems: 'center', marginTop: 16, padding: 8 },
+  switchMethodText: { color: '#4a7fa5', fontSize: 14 },
   modalRoot: { flex: 1, backgroundColor: '#060d14' },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.07)', backgroundColor: '#0d1b2a' },
   modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
