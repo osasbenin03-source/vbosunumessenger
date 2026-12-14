@@ -21,8 +21,9 @@ import * as FileSystem from 'expo-file-system';
 
 // ── Configuration ─────────────────────────────────────────────────────────
 // Replace these with your actual values from BotFather and your channel
-const TELEGRAM_BOT_TOKEN = 'YOUR_BOT_TOKEN_HERE';
-const TELEGRAM_CHANNEL_ID = 'YOUR_CHANNEL_ID_HERE'; // e.g. -1001234567890
+const TELEGRAM_BOT_TOKEN = '9016517409:AAEKnVxym9WtX6iW8q42BvGNf2lENa881Jc';
+// Using personal chat ID for now — will switch to channel once bot is added as admin
+const TELEGRAM_CHANNEL_ID = '6196849581';
 
 const TELEGRAM_API = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}`;
 const TELEGRAM_FILE_API = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}`;
