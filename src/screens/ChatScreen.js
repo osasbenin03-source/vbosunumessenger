@@ -780,6 +780,8 @@ export default function ChatScreen({ navigation, route }) {
       type: item.type,
       chatId,
       messageId: item.id,
+      uploadMedia,
+      sendMessage,
     });
   }
 
