@@ -11,6 +11,42 @@ const DEFAULT_COLS = 4;
 const DEFAULT_HEADERS = ['Item', 'Price', 'Qty', 'Total'];
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
+// Safe arithmetic evaluator — no eval/new Function (blocked by Hermes engine)
+function safeArithEval(expr) {
+  try {
+    const tokens = String(expr).match(/([+\-*/()><=!]|\d+\.?\d*)/g);
+    if (!tokens) return NaN;
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+    function parseExpr() {
+      let left = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+    function parseTerm() {
+      let left = parseFactor();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume();
+        const right = parseFactor();
+        left = op === '*' ? left * right : (right !== 0 ? left / right : NaN);
+      }
+      return left;
+    }
+    function parseFactor() {
+      const t = peek();
+      if (t === '(') { consume(); const v = parseExpr(); consume(); return v; }
+      if (t === '-') { consume(); return -parseFactor(); }
+      return parseFloat(consume()) || 0;
+    }
+    return parseExpr();
+  } catch (_) { return NaN; }
+}
+
 // ── Formula engine ────────────────────────────────────────────────────────────
 
 function colLetterToIndex(letter) {
@@ -46,44 +82,6 @@ function parseRange(range, cells) {
     }
   }
   return values;
-}
-
-// Safe arithmetic evaluator — parses and computes +,-,*,/ without eval/Function
-// Handles: "100+200*0.075", "1920-1080/2", etc.
-function safeEval(expr) {
-  try {
-    // Tokenise into numbers and operators
-    const tokens = expr.match(/([+\-*/()]|\d+\.?\d*)/g);
-    if (!tokens) return NaN;
-    let pos = 0;
-    function peek() { return tokens[pos]; }
-    function consume() { return tokens[pos++]; }
-    function parseExpr() {
-      let left = parseTerm();
-      while (peek() === '+' || peek() === '-') {
-        const op = consume();
-        const right = parseTerm();
-        left = op === '+' ? left + right : left - right;
-      }
-      return left;
-    }
-    function parseTerm() {
-      let left = parseFactor();
-      while (peek() === '*' || peek() === '/') {
-        const op = consume();
-        const right = parseFactor();
-        left = op === '*' ? left * right : (right !== 0 ? left / right : NaN);
-      }
-      return left;
-    }
-    function parseFactor() {
-      const t = peek();
-      if (t === '(') { consume(); const v = parseExpr(); consume(); return v; }
-      if (t === '-') { consume(); return -parseFactor(); }
-      return parseFloat(consume()) || 0;
-    }
-    return parseExpr();
-  } catch (_) { return NaN; }
 }
 
 function evaluateFormula(formula, cells) {
@@ -192,8 +190,8 @@ function evaluateFormula(formula, cells) {
 
     // Pure arithmetic expression with cell references e.g. =A1*B1 or =A1+B2*0.075
     const resolved = resolveExprCells(expr, cells);
-    // Safe arithmetic evaluator (no eval/Function — not supported in Hermes)
-    const result = safeEval(resolved);
+    // Safe eval — no new Function() (blocked by Hermes/Metro)
+    const result = safeArithEval(resolved);
     return typeof result === 'number' && isFinite(result)
       ? parseFloat(result.toFixed(10))
       : result;
@@ -243,14 +241,12 @@ function resolveExprCells(expr, cells) {
 
 function evalArith(base, tail, cells) {
   const resolved = resolveExprCells(tail, cells);
-  // eslint-disable-next-line no-new-func
-  return new Function('return (' + base + resolved + ')')();
+  return safeArithEval(String(base) + resolved);
 }
 
 function evalCondition(cond, cells) {
   const resolved = resolveExprCells(cond, cells);
-  // eslint-disable-next-line no-new-func
-  return new Function('return (' + resolved + ')')();
+  return safeArithEval(resolved);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
