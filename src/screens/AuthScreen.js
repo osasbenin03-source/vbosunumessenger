@@ -230,10 +230,6 @@ export default function AuthScreen() {
     setVerifyState({ telegramError, akidError });
     setStep('verify');
     setLoading(false);
-  }        setStep('verify');
-      }
-    }
-    setLoading(false);
   }
 
   // ── Verify ────────────────────────────────────────────────────────────

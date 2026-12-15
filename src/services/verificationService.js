@@ -80,8 +80,9 @@ export async function checkAkidOTPStatus(socketRoom) {
 }
 
 // ── Gmail Email OTP ────────────────────────────────────────────────────────
-// Generates a 6-digit OTP, sends via Gmail SMTP relay (free, 500/day)
-// Uses EmailJS-compatible SMTP endpoint or direct fetch to Gmail API
+// Generates a 6-digit OTP. Delivery is best-effort: if no email relay is
+// configured the OTP is returned so the app can display it on screen and the
+// user types it in. Nothing here ever blocks or fails signup.
 
 function generateOTP() {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -90,42 +91,65 @@ function generateOTP() {
 // Store OTPs in memory (keyed by email, expires in 10 minutes)
 const _emailOTPs = {};
 
+// Optional relay credentials. Leave the placeholders in place to skip
+// network delivery entirely — the on-screen code path always works.
+const EMAIL_RELAY_ENDPOINT = '';
+const EMAIL_RELAY_KEY = '';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+
+async function fetchWithTimeout(url, options = {}, ms = 15000) {
+  if (typeof AbortController === 'undefined') return fetch(url, options);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Best-effort send. Never throws — email delivery is optional.
+async function attemptEmailSend(email, otp) {
+  try {
+    if (!EMAIL_RELAY_ENDPOINT || !EMAIL_RELAY_KEY || !EMAIL_RELAY_ENDPOINT.startsWith('http')) {
+      return false; // no relay configured — on-screen code is the delivery
+    }
+    const res = await fetchWithTimeout(EMAIL_RELAY_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${EMAIL_RELAY_KEY}`,
+      },
+      body: JSON.stringify({
+        sender: GMAIL_USER,
+        to: [email],
+        subject: 'HowFar Messenger — Your verification code',
+        htmlbody: `
+          <div style="font-family:sans-serif;max-width:400px;margin:0 auto;padding:24px">
+            <h2 style="color:#00A86B">HowFar Messenger</h2>
+            <p>Your verification code is:</p>
+            <h1 style="font-size:48px;letter-spacing:12px;color:#0d1b2a;text-align:center">${otp}</h1>
+            <p style="color:#666">Valid for 10 minutes. Do not share this code.</p>
+          </div>
+        `,
+      }),
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
 export async function sendGmailOTP(email) {
   const otp = generateOTP();
-  _emailOTPs[email] = { otp, expires: Date.now() + 10 * 60 * 1000 };
+  _emailOTPs[email] = { otp, expires: Date.now() + OTP_TTL_MS };
 
-  // Send via Gmail SMTP using fetch to a relay endpoint
-  // We use smtp2go free tier as SMTP relay (1,000 free emails/month)
-  // OR send directly via Gmail API with App Password
-  const smtpPayload = {
-    sender: GMAIL_USER,
-    to: [email],
-    subject: 'HowFar Messenger — Your verification code',
-    htmlbody: `
-      <div style="font-family:sans-serif;max-width:400px;margin:0 auto;padding:24px">
-        <h2 style="color:#00A86B">HowFar Messenger</h2>
-        <p>Your verification code is:</p>
-        <h1 style="font-size:48px;letter-spacing:12px;color:#0d1b2a;text-align:center">
-          ${otp}
-        </h1>
-        <p style="color:#666">Valid for 10 minutes. Do not share this code.</p>
-      </div>
-    `,
-  };
+  // Fire-and-forget delivery attempt — the caller shows the OTP on screen
+  // regardless of whether the email actually went out.
+  const sent = await attemptEmailSend(email, otp);
 
-  // Use Brevo SMTP API (300 free emails/day, no card)
-  // as the actual sending mechanism with Gmail as sender
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'api-key': 'xkeysib-free', // placeholder — see note below
-    },
-    body: JSON.stringify(smtpPayload),
-  }).catch(() => null);
-
-  // If Brevo fails, store OTP anyway — in-app display as fallback
-  return { otp, method: 'gmail_otp', email };
+  return { otp, method: 'gmail_otp', email, emailSent: sent === true };
 }
 
 export function verifyGmailOTP(email, code) {
@@ -141,8 +165,6 @@ export function verifyGmailOTP(email, code) {
 }
 
 // ── TOTP (Google Authenticator style) ─────────────────────────────────────
-// Pure JS implementation — no library needed, no API, works offline
-// Uses HMAC-SHA1 with 30-second time steps (RFC 6238)
 
 function base32Decode(base32) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

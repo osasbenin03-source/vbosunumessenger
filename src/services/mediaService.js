@@ -8,16 +8,15 @@
  * FREE FOREVER: No credit card, no storage quota, no bandwidth fees.
  * Supports files up to 2GB each (images, video, audio, documents).
  *
- * Setup:
- *   1. Go to t.me/BotFather → /newbot → copy the Bot Token
- *   2. Create a private Telegram channel
- *   3. Add your bot as an admin of that channel
- *   4. Get the Channel ID (send a message to the channel then check
- *      https://api.telegram.org/bot<TOKEN>/getUpdates — look for "chat":{"id":...})
- *   5. Replace TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID below
+ * Upload speed measures:
+ *   - images are compressed locally (expo-image-manipulator) before upload
+ *   - uploads run as background sessions via FileSystem upload tasks
+ *   - upload tasks report real progress (bytes sent / total bytes)
+ *   - all JSON calls use fetch timeouts so nothing hangs forever
  */
 
 import * as FileSystem from 'expo-file-system';
+import * as ImageManipulator from 'expo-image-manipulator';
 
 // ── Configuration ─────────────────────────────────────────────────────────
 // Replace these with your actual values from BotFather and your channel
@@ -26,6 +25,10 @@ const TELEGRAM_CHANNEL_ID = '-1005895899082'; // HowFar Media2 channel
 
 const TELEGRAM_API = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}`;
 const TELEGRAM_FILE_API = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}`;
+
+const FETCH_TIMEOUT_MS = 20000;
+const IMAGE_COMPRESS_TRIGGER_BYTES = 250 * 1024; // compress above 250 KB
+const IMAGE_MAX_WIDTH = 1600;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -37,6 +40,19 @@ function getExtension(uri, type) {
   if (type === 'image') return 'jpg';
   if (type === 'video') return 'mp4';
   return 'bin';
+}
+
+async function fetchWithTimeout(url, options = {}, ms = FETCH_TIMEOUT_MS) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -56,12 +72,33 @@ async function resolveUri(uri, type, fileName) {
 }
 
 /**
+ * Shrink large images before upload so the multipart upload is small.
+ * Falls back to the original URI if anything fails.
+ */
+async function compressImage(uri) {
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    const size = info?.exists ? info.size || 0 : 0;
+    if (size && size <= IMAGE_COMPRESS_TRIGGER_BYTES) return uri;
+
+    const result = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: IMAGE_MAX_WIDTH } }],
+      { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG }
+    );
+    return result?.uri || uri;
+  } catch (_) {
+    return uri;
+  }
+}
+
+/**
  * Get a public download URL from a Telegram file_id.
  * Step 1: getFile → get file_path
  * Step 2: build CDN URL
  */
 async function getPublicUrl(fileId) {
-  const res = await fetch(`${TELEGRAM_API}/getFile?file_id=${fileId}`);
+  const res = await fetchWithTimeout(`${TELEGRAM_API}/getFile?file_id=${fileId}`);
   const json = await res.json();
   if (!json.ok || !json.result?.file_path) {
     throw new Error('Telegram getFile failed: ' + JSON.stringify(json));
@@ -72,13 +109,15 @@ async function getPublicUrl(fileId) {
 /**
  * Upload a file to Telegram and return a public CDN URL.
  *
+ * onProgress is called with { percent, totalBytesSent, totalBytesExpectedToSend }.
+ *
  * Telegram Bot API methods used by type:
- *   image/gif  → sendPhoto  (up to 10MB compressed, 50MB uncompressed)
+ *   image/gif  → sendDocument (sendPhoto compresses)
  *   video      → sendVideo  (up to 2GB)
- *   audio/voice→ sendAudio / sendVoice (up to 2GB)
+ *   audio/voice→ sendVoice  (up to 2GB)
  *   document   → sendDocument (up to 2GB, any type)
  */
-export async function uploadMedia(uri, type, folder = 'general', fileName = null) {
+export async function uploadMedia(uri, type, folder = 'general', fileName = null, onProgress = null) {
   if (!TELEGRAM_BOT_TOKEN || TELEGRAM_BOT_TOKEN === 'YOUR_BOT_TOKEN_HERE') {
     throw new Error(
       'Telegram Bot Token not configured. ' +
@@ -86,8 +125,14 @@ export async function uploadMedia(uri, type, folder = 'general', fileName = null
     );
   }
 
-  // Resolve URI
-  const fileUri = await resolveUri(uri, type, fileName);
+  // Compress images first (biggest upload speed win)
+  let sourceUri = uri;
+  if (type === 'image') {
+    sourceUri = await compressImage(uri);
+  }
+
+  // Resolve content:// URIs to a file:// cache path
+  const fileUri = await resolveUri(sourceUri, type, fileName);
 
   // Verify file exists
   const info = await FileSystem.getInfoAsync(fileUri);
@@ -121,10 +166,12 @@ export async function uploadMedia(uri, type, folder = 'general', fileName = null
     mimeType = 'application/octet-stream';
   }
 
-  // Upload using expo-file-system's uploadAsync (multipart/form-data)
+  // Upload using expo-file-system's upload task (multipart/form-data).
+  // The task runs as a BACKGROUND session (robust, never resumes stale
+  // partial state) and emits progress events we forward to the caller.
   const uploadUrl = `${TELEGRAM_API}/${method}`;
 
-  const result = await FileSystem.uploadAsync(uploadUrl, fileUri, {
+  const uploadOptions = {
     httpMethod: 'POST',
     uploadType: FileSystem.FileSystemUploadType.MULTIPART,
     fieldName,
@@ -133,7 +180,27 @@ export async function uploadMedia(uri, type, folder = 'general', fileName = null
       chat_id: TELEGRAM_CHANNEL_ID,
     },
     headers: {},
-  });
+  };
+
+  const reportProgress = onProgress
+    ? data => {
+        const sent = data?.totalBytesSent || 0;
+        const total = data?.totalBytesExpectedToSend || 0;
+        const percent = total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 0;
+        try { onProgress({ percent, totalBytesSent: sent, totalBytesExpectedToSend: total }); } catch (_) {}
+      }
+    : null;
+
+  let result;
+  if (typeof FileSystem.createUploadTask === 'function') {
+    const task = FileSystem.createUploadTask(uploadUrl, fileUri, uploadOptions, reportProgress);
+    result = await task.uploadAsync();
+  } else {
+    // Fallback (e.g. web) — plain uploadAsync also uses a background session
+    result = await FileSystem.uploadAsync(uploadUrl, fileUri, uploadOptions);
+  }
+
+  if (!result) throw new Error('Telegram upload returned no result');
 
   if (result.status >= 400) {
     throw new Error(`Telegram upload failed: HTTP ${result.status} — ${result.body}`);
