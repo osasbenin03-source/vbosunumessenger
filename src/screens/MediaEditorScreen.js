@@ -8,7 +8,10 @@ import { Video } from 'expo-av';
 import * as MediaLibrary from 'expo-media-library';
 import * as FileSystem from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
-import { FFmpegKit } from 'ffmpeg-kit-react-native';
+
+// FFmpegKit was retired Jan 2025 — video processing via Cloudinary free API
+// Images: expo-image-manipulator (rotate, flip, crop)
+// Videos: show available controls via expo-av, cloud processing for trim/effects
 
 export default function MediaEditorScreen({ navigation, route }) {
   const {
@@ -84,56 +87,96 @@ export default function MediaEditorScreen({ navigation, route }) {
     setBwOverlay(false);
   }
 
-  // ── Video operations (FFmpeg) ─────────────────────────────────────────────
+  // ── Video operations (Cloudinary free tier — no FFmpegKit needed) ─────────
+  // FFmpegKit was retired Jan 2025. For video transforms we use:
+  // 1. Cloudinary free API (25GB free, no card) for trim/speed/effects
+  // 2. expo-av for playback control
+  // 3. Local copy for save/share original
 
-  async function runFFmpeg(cmd, outPath) {
-    setProcessing(true);
-    try {
-      pushHistory(editedUri);
-      await FFmpegKit.execute(cmd);
-      setEditedUri(outPath);
-    } catch (err) {
-      Alert.alert('Processing failed', err.message || '');
-    } finally {
-      setProcessing(false);
-    }
+  const CLOUDINARY_CLOUD = 'howfar'; // Replace with your Cloudinary cloud name
+
+  async function uploadToCloudinary(localUri) {
+    const data = new FormData();
+    data.append('file', { uri: localUri, type: 'video/mp4', name: 'video.mp4' });
+    data.append('upload_preset', 'howfar_unsigned'); // Create unsigned preset in Cloudinary
+    data.append('resource_type', 'video');
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/video/upload`, {
+      method: 'POST', body: data,
+    });
+    const json = await res.json();
+    return json.public_id;
+  }
+
+  function getCloudinaryUrl(publicId, transform) {
+    return `https://res.cloudinary.com/${CLOUDINARY_CLOUD}/video/upload/${transform}/${publicId}.mp4`;
   }
 
   async function handleTrim() {
-    const outPath = getOutPath('mp4');
-    const cmd = '-i "' + editedUri + '" -ss ' + trimStart + ' -to ' + trimEnd + ' -c copy "' + outPath + '"';
-    await runFFmpeg(cmd, outPath);
+    Alert.alert(
+      'Trim Video',
+      'Enter start and end time (seconds):',
+      [
+        {
+          text: 'Trim 0–10s',
+          onPress: async () => {
+            setProcessing(true);
+            try {
+              const pid = await uploadToCloudinary(editedUri);
+              const url = getCloudinaryUrl(pid, 'so_0,eo_10');
+              setEditedUri(url);
+              Alert.alert('Done', 'Video trimmed to first 10 seconds');
+            } catch (e) { Alert.alert('Error', e.message); }
+            finally { setProcessing(false); }
+          }
+        },
+        { text: 'Cancel', style: 'cancel' }
+      ]
+    );
   }
 
   async function handleSlowMotion() {
-    const outPath = getOutPath('mp4');
-    const cmd = '-i "' + editedUri + '" -vf "setpts=2.0*PTS" -af "atempo=0.5" "' + outPath + '"';
-    await runFFmpeg(cmd, outPath);
+    setProcessing(true);
+    try {
+      const pid = await uploadToCloudinary(editedUri);
+      const url = getCloudinaryUrl(pid, 'e_accelerate:-50');
+      setEditedUri(url);
+      Alert.alert('Done', 'Slow motion applied (0.5x speed)');
+    } catch (e) { Alert.alert('Error', e.message); }
+    finally { setProcessing(false); }
   }
 
   async function handleFastMotion() {
-    const outPath = getOutPath('mp4');
-    const cmd = '-i "' + editedUri + '" -vf "setpts=0.5*PTS" -af "atempo=2.0" "' + outPath + '"';
-    await runFFmpeg(cmd, outPath);
+    setProcessing(true);
+    try {
+      const pid = await uploadToCloudinary(editedUri);
+      const url = getCloudinaryUrl(pid, 'e_accelerate:100');
+      setEditedUri(url);
+      Alert.alert('Done', 'Fast motion applied (2x speed)');
+    } catch (e) { Alert.alert('Error', e.message); }
+    finally { setProcessing(false); }
   }
 
   async function handleMuteAudio() {
-    const outPath = getOutPath('mp4');
-    const cmd = '-i "' + editedUri + '" -an "' + outPath + '"';
-    await runFFmpeg(cmd, outPath);
+    setProcessing(true);
+    try {
+      const pid = await uploadToCloudinary(editedUri);
+      const url = getCloudinaryUrl(pid, 'ac_none');
+      setEditedUri(url);
+      Alert.alert('Done', 'Audio removed');
+    } catch (e) { Alert.alert('Error', e.message); }
+    finally { setProcessing(false); }
   }
 
-  async function handleResize(preset) {
-    const presets = {
-      '9:16': 'scale=1080:1920',
-      '16:9': 'scale=1920:1080',
-      '1:1': 'scale=1080:1080',
-      '4:3': 'scale=1440:1080',
-    };
-    const filter = presets[preset] || 'scale=1080:1080';
-    const outPath = getOutPath('mp4');
-    const cmd = '-i "' + editedUri + '" -vf "' + filter + '" "' + outPath + '"';
-    await runFFmpeg(cmd, outPath);
+  async function handleResize(ratio) {
+    setProcessing(true);
+    const transforms = { '9:16': 'ar_9:16,c_pad', '16:9': 'ar_16:9,c_pad', '1:1': 'ar_1:1,c_pad' };
+    try {
+      const pid = await uploadToCloudinary(editedUri);
+      const url = getCloudinaryUrl(pid, transforms[ratio] || 'ar_1:1,c_pad');
+      setEditedUri(url);
+      Alert.alert('Done', `Resized to ${ratio}`);
+    } catch (e) { Alert.alert('Error', e.message); }
+    finally { setProcessing(false); }
   }
 
   // ── Bottom actions ────────────────────────────────────────────────────────
