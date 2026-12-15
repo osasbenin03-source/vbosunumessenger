@@ -48,6 +48,44 @@ function parseRange(range, cells) {
   return values;
 }
 
+// Safe arithmetic evaluator — parses and computes +,-,*,/ without eval/Function
+// Handles: "100+200*0.075", "1920-1080/2", etc.
+function safeEval(expr) {
+  try {
+    // Tokenise into numbers and operators
+    const tokens = expr.match(/([+\-*/()]|\d+\.?\d*)/g);
+    if (!tokens) return NaN;
+    let pos = 0;
+    function peek() { return tokens[pos]; }
+    function consume() { return tokens[pos++]; }
+    function parseExpr() {
+      let left = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+    function parseTerm() {
+      let left = parseFactor();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume();
+        const right = parseFactor();
+        left = op === '*' ? left * right : (right !== 0 ? left / right : NaN);
+      }
+      return left;
+    }
+    function parseFactor() {
+      const t = peek();
+      if (t === '(') { consume(); const v = parseExpr(); consume(); return v; }
+      if (t === '-') { consume(); return -parseFactor(); }
+      return parseFloat(consume()) || 0;
+    }
+    return parseExpr();
+  } catch (_) { return NaN; }
+}
+
 function evaluateFormula(formula, cells) {
   if (!formula || !formula.startsWith('=')) return formula;
   const expr = formula.slice(1).trim();
@@ -154,8 +192,8 @@ function evaluateFormula(formula, cells) {
 
     // Pure arithmetic expression with cell references e.g. =A1*B1 or =A1+B2*0.075
     const resolved = resolveExprCells(expr, cells);
-    // eslint-disable-next-line no-new-func
-    const result = new Function('return (' + resolved + ')')();
+    // Safe arithmetic evaluator (no eval/Function — not supported in Hermes)
+    const result = safeEval(resolved);
     return typeof result === 'number' && isFinite(result)
       ? parseFloat(result.toFixed(10))
       : result;
