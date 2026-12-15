@@ -683,8 +683,8 @@ export default function ChatScreen({ navigation, route }) {
   }
 
   function calcPress(key) {
-    setCalc(prev => {
-      const { display, prev, op, fresh } = prev;
+    setCalc(state => {
+      const { display, prev, op, fresh } = state;
       if (key === 'C') return { display: '0', prev: null, op: null, fresh: true };
       if (key === '⌫') {
         if (fresh || display === '0' || display.length <= 1) {
@@ -693,13 +693,13 @@ export default function ChatScreen({ navigation, route }) {
         return { display: display.slice(0, -1), prev, op, fresh: false };
       }
       if (/^[0-9]$/.test(key)) {
-        if (!fresh && display.replace(/[-.]/g, '').length >= 15) return prev;
+        if (!fresh && display.replace(/[-.]/g, '').length >= 15) return state;
         const next = fresh || display === '0' ? key : display + key;
         return { display: next, prev, op, fresh: false };
       }
       if (key === '.') {
         if (fresh || display === '0') return { display: '0.', prev, op, fresh: false };
-        if (display.includes('.')) return prev;
+        if (display.includes('.')) return state;
         return { display: display + '.', prev, op, fresh: false };
       }
       if (key === '+' || key === '-' || key === '×' || key === '÷') {
@@ -714,7 +714,7 @@ export default function ChatScreen({ navigation, route }) {
         const result = calcApply(parseFloat(prev), parseFloat(display), op);
         return { display: formatCalcResult(result), prev: null, op: null, fresh: true };
       }
-      return prev;
+      return state;
     });
   }
 
