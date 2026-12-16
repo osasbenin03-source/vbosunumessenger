@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -18,6 +19,7 @@ import GroupChatScreen from '../screens/GroupChatScreen';
 import CallHistoryScreen from '../screens/CallHistoryScreen';
 import SpreadsheetScreen from '../screens/SpreadsheetScreen';
 import MediaEditorScreen from '../screens/MediaEditorScreen';
+import PermissionsScreen from '../screens/PermissionsScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -118,14 +120,30 @@ function MainStack({ user }) {
 
 export default function AppNavigator({ navigationRef }) {
   const { user, loading } = useAuth();
+  const [permsDone, setPermsDone] = React.useState(null);
+
+  React.useEffect(() => {
+    if (user) {
+      AsyncStorage.getItem('permissionsRequested')
+        .then(v => setPermsDone(!!v))
+        .catch(() => setPermsDone(true));
+    }
+  }, [user]);
 
   if (loading) return <SplashScreen />;
+  if (user && permsDone === null) return <SplashScreen />;
 
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {user ? (
-          <Stack.Screen name="App">{() => <MainStack user={user} />}</Stack.Screen>
+          permsDone ? (
+            <Stack.Screen name="App">{() => <MainStack user={user} />}</Stack.Screen>
+          ) : (
+            <Stack.Screen name="Permissions">
+              {() => <PermissionsScreen navigation={{ replace: (screen) => { setPermsDone(true); } }} />}
+            </Stack.Screen>
+          )
         ) : (
           <Stack.Screen name="Auth" component={AuthScreen} />
         )}
