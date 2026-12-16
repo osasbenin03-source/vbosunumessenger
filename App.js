@@ -1,10 +1,8 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Linking, Platform, StyleSheet } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import * as IntentLauncher from 'expo-intent-launcher';
-import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,23 +21,17 @@ async function requestAllPermissions() {
   await ImagePicker.requestCameraPermissionsAsync().catch(() => {});
   await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
   await Location.requestForegroundPermissionsAsync().catch(() => {});
-  await Notifications.requestPermissionsAsync().catch(() => {});
+  const notificationPermission = await Notifications.requestPermissionsAsync();
+  return notificationPermission.status;
 }
 
 async function requestFullScreenIntentPermission() {
   if (Platform.OS !== 'android' || Platform.Version < 34) return;
-
-  const requested = await AsyncStorage.getItem('fullScreenIntentRequested');
+  const requested = await AsyncStorage.getItem('fullScreenIntentRequested').catch(() => null);
   if (requested) return;
-
-  const packageName = Constants.expoConfig?.android?.package;
-  if (!packageName) return;
-
-  await IntentLauncher.startActivityAsync(
-    'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-    { data: `package:${packageName}` }
-  );
-  await AsyncStorage.setItem('fullScreenIntentRequested', 'true');
+  // Use Linking instead of IntentLauncher (expo-intent-launcher not installed)
+  Linking.openURL('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT').catch(() => {});
+  await AsyncStorage.setItem('fullScreenIntentRequested', 'true').catch(() => {});
 }
 
 export default function App() {
@@ -69,8 +61,18 @@ export default function App() {
     // One-time permissions on first launch
     AsyncStorage.getItem('permissionsRequested').then(async val => {
       if (!val) {
-        await requestAllPermissions();
+        const notificationStatus = await requestAllPermissions();
         await AsyncStorage.setItem('permissionsRequested', 'true').catch(() => {});
+        if (notificationStatus !== 'granted') {
+          Alert.alert(
+            'Notifications permission needed',
+            'Allow notifications so calls and messages can ring and wake your phone.',
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        }
       }
     }).catch(() => {});
 
@@ -148,26 +150,37 @@ export default function App() {
       })
       .catch(() => {});
 
-    const handleIncomingCallUrl = url => {
+    const handleIncomingUrl = url => {
       if (!url) return;
       try {
         const parsed = new URL(url);
-        if (parsed.protocol !== 'howfar:' || parsed.hostname !== 'call') return;
-        navigateToIncomingCall({
-          callId: parsed.searchParams.get('callId'),
-          callType: parsed.searchParams.get('callType'),
-          callerId: parsed.searchParams.get('callerId'),
-          calleeId: parsed.searchParams.get('calleeId'),
-          callerName: parsed.searchParams.get('callerName'),
-        });
+        if (parsed.protocol !== 'howfar:') return;
+        if (parsed.hostname === 'call') {
+          navigateToIncomingCall({
+            callId: parsed.searchParams.get('callId'),
+            callType: parsed.searchParams.get('callType'),
+            callerId: parsed.searchParams.get('callerId'),
+            calleeId: parsed.searchParams.get('calleeId'),
+            callerName: parsed.searchParams.get('callerName'),
+          });
+        } else if (parsed.hostname === 'chat') {
+          const chatId = parsed.searchParams.get('chatId');
+          if (chatId && navigationRef.current) {
+            navigationRef.current.navigate('Chat', {
+              chatId,
+              chatName: parsed.searchParams.get('chatName') || 'Chat',
+              contactUid: parsed.searchParams.get('senderId'),
+            });
+          }
+        }
       } catch (_) {}
     };
 
     const linkingSubscription = Linking.addEventListener('url', event => {
-      handleIncomingCallUrl(event.url);
+      handleIncomingUrl(event.url);
     });
     Linking.getInitialURL()
-      .then(handleIncomingCallUrl)
+      .then(handleIncomingUrl)
       .catch(() => {});
 
     // Handle incoming call notification while app is foregrounded
