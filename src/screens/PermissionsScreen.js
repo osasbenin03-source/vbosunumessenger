@@ -23,6 +23,9 @@ import * as Contacts from 'expo-contacts';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAuth } from 'firebase/auth';
+import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
 const PERMISSIONS = [
   {
@@ -212,6 +215,39 @@ export default function PermissionsScreen({ navigation }) {
 
   async function proceed() {
     await AsyncStorage.setItem('permissionsRequested', 'true').catch(() => {});
+
+    // If the user's displayName is currently their phone number, try to find
+    // their real name from contacts and update it.
+    try {
+      const auth = getAuth();
+      const user = auth.currentUser;
+      if (user) {
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        if (snap.exists()) {
+          const { displayName, phoneNumber } = snap.data();
+          const phone = phoneNumber || '';
+          const isPhoneAsName = displayName && phone && displayName.replace(/\D/g, '').endsWith(phone.replace(/\D/g, '').slice(-8));
+          if (isPhoneAsName) {
+            const { status } = await Contacts.getPermissionsAsync();
+            if (status === 'granted') {
+              const { data } = await Contacts.getContactsAsync({
+                fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
+              });
+              const match = data.find(c =>
+                c.phoneNumbers?.some(p =>
+                  p.number?.replace(/\D/g, '').endsWith(phone.replace(/\D/g, '').slice(-8))
+                )
+              );
+              if (match?.name) {
+                await setDoc(doc(db, 'users', user.uid), { displayName: match.name }, { merge: true });
+                await setDoc(doc(db, 'publicProfiles', user.uid), { displayName: match.name }, { merge: true });
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
     navigation.replace('Main');
   }
 

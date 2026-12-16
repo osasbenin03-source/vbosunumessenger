@@ -135,6 +135,22 @@ export default function AuthScreen() {
     };
   }, []);
 
+  // Auto-detect own name from contacts when name step is reached
+  useEffect(() => {
+    if (step === 'name' && !name) {
+      Contacts.getContactsAsync({ fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers] })
+        .then(({ data }) => {
+          const match = data.find(c =>
+            c.phoneNumbers?.some(p =>
+              p.number?.replace(/\D/g, '').endsWith(fullPhone.replace(/\D/g, '').slice(-8))
+            )
+          );
+          if (match?.name) setName(match.name);
+        })
+        .catch(() => {});
+    }
+  }, [step]);
+
   function startResendTimer(seconds = 60) {
     setResendTimer(seconds);
     if (timerRef.current) clearInterval(timerRef.current);
@@ -181,7 +197,7 @@ export default function AuthScreen() {
       Alert.alert('Invalid email', 'Enter the email address you can check right now.');
       return;
     }
-    const result = await sendGmailOTP(clean);
+    const result = await sendGmailOTP(clean, fullPhone);
     setVerifyMethod('gmail_otp');
     setVerifyState(result);
     setStep('verify');
@@ -240,7 +256,7 @@ export default function AuthScreen() {
         await verifyTelegramOTP(verifyState.requestId, otpCode);
         setStep('name');
       } else if (verifyMethod === 'gmail_otp') {
-        await verifyGmailOTP(verifyState.email, otpCode);
+        await verifyGmailOTP(fullPhone || verifyState.email, otpCode);
         setStep('name');
       } else if (verifyMethod === 'totp') {
         await verifyTOTP(verifyState.secret, otpCode);
@@ -255,10 +271,10 @@ export default function AuthScreen() {
 
   // ── Complete signup ───────────────────────────────────────────────────
   async function handleComplete() {
-    if (!name.trim()) return Alert.alert('Error', 'Please enter your name');
+    const displayName = name.trim() || fullPhone;
     setLoading(true);
     try {
-      const user = await signIn(fullPhone, name.trim());
+      const user = await signIn(fullPhone, displayName);
       await setAppSignedOut(false);
       if (user?.uid) {
         const snap = await getDoc(doc(db, 'users', user.uid));
@@ -492,10 +508,10 @@ export default function AuthScreen() {
           <>
             <Ionicons name="checkmark-circle" size={56} color="#00A86B" style={{ alignSelf: 'center', marginBottom: 12 }} />
             <Text style={styles.title}>Number verified! ✓</Text>
-            <Text style={styles.subtitle}>Choose a name so your contacts can find you.</Text>
+            <Text style={styles.subtitle}>Choose a name so your contacts can find you (optional — leave blank to use your number).</Text>
             <TextInput style={styles.input} placeholder="e.g. Emeka Johnson" value={name} onChangeText={setName} placeholderTextColor="#4a7fa5" autoFocus maxLength={40} />
-            <TouchableOpacity style={[styles.btn, (loading || !name.trim()) && styles.btnDisabled]} onPress={handleComplete} disabled={loading || !name.trim()}>
-              {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Create Account</Text>}
+            <TouchableOpacity style={[styles.btn, loading && styles.btnDisabled]} onPress={handleComplete} disabled={loading}>
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Continue →</Text>}
             </TouchableOpacity>
           </>
         )}

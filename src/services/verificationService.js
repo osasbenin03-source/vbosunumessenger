@@ -11,6 +11,9 @@
  * No SMS, no payment, works globally.
  */
 
+import { doc, setDoc, getDoc, deleteDoc, serverTimestamp as fsServerTimestamp } from 'firebase/firestore';
+import { db } from '../config/firebase';
+
 // ── Credentials ────────────────────────────────────────────────────────────
 const TELEGRAM_GATEWAY_TOKEN = 'AAEtXQAAHaNEb-jdoohakouvpXygAyu0nw0XLDKf2onUiA';
 const AKIDOTP_API_KEY = '174093d134647b44315560731c4f965633fa53af649271420e18ace8527fdfd1';
@@ -80,23 +83,17 @@ export async function checkAkidOTPStatus(socketRoom) {
 }
 
 // ── Gmail Email OTP ────────────────────────────────────────────────────────
-// Generates a 6-digit OTP. Delivery is best-effort: if no email relay is
-// configured the OTP is returned so the app can display it on screen and the
-// user types it in. Nothing here ever blocks or fails signup.
+// Generates a 6-digit OTP. Stored in Firestore (not memory) so it survives
+// app restarts and works across devices. Delivery is best-effort.
 
 function generateOTP() {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-// Store OTPs in memory (keyed by email, expires in 10 minutes)
-const _emailOTPs = {};
-
 // Optional relay credentials. Leave the placeholders in place to skip
 // network delivery entirely — the on-screen code path always works.
 const EMAIL_RELAY_ENDPOINT = '';
 const EMAIL_RELAY_KEY = '';
-
-const OTP_TTL_MS = 10 * 60 * 1000;
 
 async function fetchWithTimeout(url, options = {}, ms = 15000) {
   if (typeof AbortController === 'undefined') return fetch(url, options);
@@ -141,9 +138,17 @@ async function attemptEmailSend(email, otp) {
   }
 }
 
-export async function sendGmailOTP(email) {
+export async function sendGmailOTP(email, phoneNumber) {
   const otp = generateOTP();
-  _emailOTPs[email] = { otp, expires: Date.now() + OTP_TTL_MS };
+  const key = (phoneNumber || email).replace(/[^a-zA-Z0-9]/g, '_');
+  // Store in Firestore with 10-minute expiry
+  await setDoc(doc(db, 'otpCodes', key), {
+    otp,
+    email,
+    phone: phoneNumber || '',
+    createdAt: fsServerTimestamp(),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  });
 
   // Fire-and-forget delivery attempt — the caller shows the OTP on screen
   // regardless of whether the email actually went out.
@@ -152,15 +157,17 @@ export async function sendGmailOTP(email) {
   return { otp, method: 'gmail_otp', email, emailSent: sent === true };
 }
 
-export function verifyGmailOTP(email, code) {
-  const record = _emailOTPs[email];
-  if (!record) throw new Error('No OTP found for this email. Please request a new one.');
-  if (Date.now() > record.expires) {
-    delete _emailOTPs[email];
+export async function verifyGmailOTP(emailOrPhone, code) {
+  const key = emailOrPhone.replace(/[^a-zA-Z0-9]/g, '_');
+  const snap = await getDoc(doc(db, 'otpCodes', key));
+  if (!snap.exists()) throw new Error('Code expired or not found. Request a new one.');
+  const data = snap.data();
+  if (new Date() > data.expiresAt.toDate()) {
+    await deleteDoc(doc(db, 'otpCodes', key)).catch(() => {});
     throw new Error('Code expired. Please request a new one.');
   }
-  if (record.otp !== code.trim()) throw new Error('Incorrect code. Please try again.');
-  delete _emailOTPs[email];
+  if (data.otp !== code.trim()) throw new Error('Incorrect code. Please try again.');
+  await deleteDoc(doc(db, 'otpCodes', key)).catch(() => {});
   return true;
 }
 

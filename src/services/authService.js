@@ -83,33 +83,56 @@ export async function verifyPhoneOTP(verificationId, code, displayName, phoneNum
 
 /**
  * Complete sign-in for existing users (phone already verified).
- * Used when user logs back in.
+ * One phone number = one permanent UID forever (phoneIndex lookup).
  */
 export async function signIn(phoneNumber, displayName) {
   if (!phoneNumber?.trim()) throw new Error('Phone number is required');
-  if (!displayName?.trim()) throw new Error('Display name is required');
 
-  // For returning users, we still use anonymous auth tied to their phone number
-  // (since web SDK phone auth creates the account in verifyPhoneOTP)
-  const existing = auth.currentUser;
-  if (existing) {
-    await updateProfile(existing, { displayName: displayName.trim() });
-    await setDoc(doc(db, 'users', existing.uid), {
-      displayName: displayName.trim(),
-      phoneNumber,
+  const phoneKey = phoneNumber.trim().replace(/[^+\d]/g, '');
+  const resolvedName = displayName?.trim() || phoneKey;
+
+  // Check if this phone number already has a registered UID
+  const indexSnap = await getDoc(doc(db, 'phoneIndex', phoneKey));
+  if (indexSnap.exists()) {
+    // Returning user — restore their account
+    const existingUid = indexSnap.data().uid;
+    const { user } = await signInAnonymously(auth);
+    if (resolvedName) await updateProfile(user, { displayName: resolvedName });
+    await setDoc(doc(db, 'users', existingUid), {
+      displayName: resolvedName,
       lastSeen: serverTimestamp(),
       isOnline: true,
     }, { merge: true });
-    return existing;
+    await setDoc(doc(db, 'publicProfiles', existingUid), {
+      displayName: resolvedName,
+      lastSeen: serverTimestamp(),
+      isOnline: true,
+    }, { merge: true });
+    await setAppSignedOut(false);
+    registerForPushNotifications(existingUid).catch(() => {});
+    return { ...user, uid: existingUid };
   }
 
-  // Fallback for anonymous sign-in (should not reach here normally)
-  const { user } = await signInAnonymously(auth);
-  await updateProfile(user, { displayName: displayName.trim() });
+  // New user — register
+  const existing = auth.currentUser;
+  let user;
+  if (existing) {
+    user = existing;
+  } else {
+    const cred = await signInAnonymously(auth);
+    user = cred.user;
+  }
+
+  await updateProfile(user, { displayName: resolvedName });
+  // Store phone index so this number always maps to this UID
+  await setDoc(doc(db, 'phoneIndex', phoneKey), {
+    uid: user.uid,
+    createdAt: serverTimestamp(),
+  });
   const userData = {
     uid: user.uid,
-    phoneNumber: phoneNumber.trim(),
-    displayName: displayName.trim(),
+    phoneNumber: phoneKey,
+    displayName: resolvedName,
     photoURL: '',
     bio: '',
     createdAt: serverTimestamp(),
