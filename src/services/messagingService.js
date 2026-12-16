@@ -3,8 +3,58 @@ import {
   query, where, orderBy, limit, onSnapshot,
   serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion,
 } from 'firebase/firestore';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { db } from '../config/firebase';
 import { sendPushNotification, sendMessagePushNotification } from './notificationService';
+
+// ── Offline queue helpers ─────────────────────────────────────────────────
+
+async function isOnline() {
+  try {
+    const r = await fetch('https://www.google.com/generate_204', { method: 'HEAD', cache: 'no-store' });
+    return r.status === 204;
+  } catch (_) { return false; }
+}
+
+async function loadPendingMessages() {
+  try {
+    const raw = await AsyncStorage.getItem('pendingMessages');
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) { return []; }
+}
+
+async function savePendingMessages(msgs) {
+  try {
+    await AsyncStorage.setItem('pendingMessages', JSON.stringify(msgs));
+  } catch (_) {}
+}
+
+export async function flushPendingMessages() {
+  const pending = await loadPendingMessages();
+  if (!pending.length) return;
+  const sent = [];
+  for (const item of pending) {
+    try {
+      await _sendMessageDirect(item.chatId, item.payload);
+      sent.push(item);
+    } catch (_) {
+      break; // stop on first failure; keep remainder queued
+    }
+  }
+  if (sent.length > 0) {
+    const remaining = pending.filter(p => !sent.includes(p));
+    await savePendingMessages(remaining);
+  }
+}
+
+// Listen for foreground transitions and flush the queue when back online.
+AppState.addEventListener('change', async (state) => {
+  if (state === 'active') {
+    const online = await isOnline();
+    if (online) flushPendingMessages().catch(() => {});
+  }
+});
 
 export async function createGroup(name, memberUids, creatorUid) {
   const participants = [creatorUid, ...memberUids.filter(u => u !== creatorUid)];
@@ -65,20 +115,28 @@ export async function getOrCreateChat(uid1, uid2) {
   return ref.id;
 }
 
-export async function sendMessage(chatId, {
-  senderId,
-  text,
-  type = 'text',
-  mediaUrl = null,
-  duration = null,
-  replyTo = null,
-  latitude = null,
-  longitude = null,
-  address = null,
-  fileName = null,
-  fileSize = null,
-  mimeType = null,
-}) {
+// Internal: actually write to Firestore. Used directly and by flush.
+async function _sendMessageDirect(chatId, payload) {
+  const {
+    senderId,
+    text,
+    type = 'text',
+    mediaUrl = null,
+    duration = null,
+    replyTo = null,
+    latitude = null,
+    longitude = null,
+    address = null,
+    fileName = null,
+    fileSize = null,
+    mimeType = null,
+    viewOnce = false,
+    forwarded = false,
+    gifUrl = null,
+    question = null,
+    options = null,
+  } = payload;
+
   const batch = writeBatch(db);
 
   const msgRef = doc(collection(db, 'chats', chatId, 'messages'));
@@ -95,6 +153,11 @@ export async function sendMessage(chatId, {
     fileName,
     fileSize,
     mimeType,
+    viewOnce: viewOnce || false,
+    forwarded: forwarded || false,
+    gifUrl,
+    question,
+    options,
     readBy: [senderId],
     createdAt: serverTimestamp(),
   };
@@ -112,7 +175,7 @@ export async function sendMessage(chatId, {
 
   await batch.commit();
 
-  // Send push notifications to other participants
+  // Push notifications
   try {
     const chatSnap = await getDoc(doc(db, 'chats', chatId));
     if (chatSnap.exists()) {
@@ -121,17 +184,14 @@ export async function sendMessage(chatId, {
       const others = participants.filter(uid => uid !== senderId);
       for (const uid of others) {
         try {
-          // Increment unread count
           await updateDoc(doc(db, 'chats', chatId), {
             [`unreadCounts.${uid}`]: (chatData.unreadCounts?.[uid] || 0) + 1,
           });
         } catch (_) {}
         try {
           const userSnap = await getDoc(doc(db, 'users', uid));
-          // Prefer FCM token for direct V1 delivery (works when app is killed)
           const pushToken = userSnap.data()?.fcmToken || userSnap.data()?.expoPushToken;
           if (pushToken) {
-            // Fetch sender display name for the notification title
             let senderName = 'New message';
             try {
               const profileSnap = await getDoc(doc(db, 'publicProfiles', senderId));
@@ -139,7 +199,6 @@ export async function sendMessage(chatId, {
                 senderName = profileSnap.data().displayName || senderName;
               }
             } catch (_) {}
-            // For group chats, prefix with group name
             const notifTitle = chatData.isGroup
               ? (chatData.groupName || 'Group')
               : senderName;
@@ -158,6 +217,48 @@ export async function sendMessage(chatId, {
 
   return msgRef.id;
 }
+
+export async function sendMessage(chatId, {
+  senderId,
+  text,
+  type = 'text',
+  mediaUrl = null,
+  duration = null,
+  replyTo = null,
+  latitude = null,
+  longitude = null,
+  address = null,
+  fileName = null,
+  fileSize = null,
+  mimeType = null,
+  viewOnce = false,
+  forwarded = false,
+  gifUrl = null,
+  question = null,
+  options = null,
+}) {
+  const payload = {
+    senderId, text, type, mediaUrl, duration, replyTo,
+    latitude, longitude, address, fileName, fileSize, mimeType,
+    viewOnce, forwarded, gifUrl, question, options,
+  };
+
+  const online = await isOnline();
+  if (!online) {
+    const pending = await loadPendingMessages();
+    pending.push({ chatId, payload, queuedAt: Date.now() });
+    await savePendingMessages(pending);
+    return 'queued';
+  }
+
+  return _sendMessageDirect(chatId, payload);
+}
+
+// Expose so UI can query pending queue length for indicators.
+export async function getPendingMessages() {
+  return loadPendingMessages();
+}
+
 
 export function listenMessages(chatId, callback, currentUid = null) {
   const q = query(

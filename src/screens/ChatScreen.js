@@ -18,7 +18,7 @@ import {
   doc, updateDoc, getDoc, onSnapshot, serverTimestamp, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { listenMessages, sendMessage, markAsRead, listenChatList } from '../services/messagingService';
+import { listenMessages, sendMessage, markAsRead, listenChatList, getPendingMessages, flushPendingMessages } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -95,6 +95,23 @@ export default function ChatScreen({ navigation, route }) {
   // Media action sheet (tap an image/video bubble)
   const [mediaSheetMsg, setMediaSheetMsg] = useState(null);
 
+  // View once toggle
+  const [viewOnceEnabled, setViewOnceEnabled] = useState(false);
+
+  // Translation state: { [msgId]: translatedText }
+  const [translations, setTranslations] = useState({});
+  const [translatingId, setTranslatingId] = useState(null);
+
+  // Transcription state: { [msgId]: transcribedText }
+  const [transcriptions, setTranscriptions] = useState({});
+  const [transcribingId, setTranscribingId] = useState(null);
+
+  // Pending queue indicator
+  const [pendingCount, setPendingCount] = useState(0);
+
+  // Optimistic local messages added while queued (pending: true)
+  const [optimisticMsgs, setOptimisticMsgs] = useState([]);
+
   // GIF modal state
   const [showGifModal, setShowGifModal] = useState(false);
   const [gifQuery, setGifQuery] = useState('');
@@ -119,6 +136,21 @@ export default function ChatScreen({ navigation, route }) {
   const windowWidth = Dimensions.get('window').width;
 
   // ── AppState → presence ───────────────────────────────────────────────────
+
+  useEffect(() => {
+    // Poll pending queue count on mount and when app becomes active
+    function refreshPendingCount() {
+      getPendingMessages().then(msgs => setPendingCount(msgs.length)).catch(() => {});
+    }
+    refreshPendingCount();
+    // Flush pending messages when chat opens
+    flushPendingMessages().catch(() => {});
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') refreshPendingCount();
+    });
+    return () => sub.remove();
+  }, []);
+
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -235,6 +267,19 @@ export default function ChatScreen({ navigation, route }) {
     if (!chatId) return;
     const unsub = listenMessages(chatId, msgs => {
       setMessages(msgs);
+      // Remove optimistic entries that have a matching real message (same text within 30s)
+      setOptimisticMsgs(prev => {
+        if (!prev.length) return prev;
+        const now = Date.now();
+        return prev.filter(opt => {
+          const matched = msgs.some(m =>
+            m.senderId === opt.senderId &&
+            m.text === opt.text &&
+            Math.abs(now - opt._localTs) < 30000
+          );
+          return !matched;
+        });
+      });
       markAsRead(chatId, user?.uid).catch(() => {});
       if (hasUnread && !scrolledToUnread.current && msgs.length > 0) {
         scrolledToUnread.current = true;
@@ -291,7 +336,11 @@ export default function ChatScreen({ navigation, route }) {
     .filter(msg => {
       if (!searchQuery.trim()) return true;
       return (msg.text || '').toLowerCase().includes(searchQuery.toLowerCase());
-    });
+    })
+    .concat(optimisticMsgs.filter(opt => {
+      if (!searchQuery.trim()) return true;
+      return (opt.text || '').toLowerCase().includes(searchQuery.toLowerCase());
+    }));
 
   // ── Send ──────────────────────────────────────────────────────────────────
 
@@ -319,7 +368,22 @@ export default function ChatScreen({ navigation, route }) {
     setReplyTo(null);
 
     try {
-      await sendMessage(chatId, { senderId: user.uid, text: t, type: 'text', replyTo: replyData });
+      const result = await sendMessage(chatId, { senderId: user.uid, text: t, type: 'text', replyTo: replyData });
+      if (result === 'queued') {
+        // Add an optimistic local message so the user sees it immediately
+        const optimistic = {
+          id: `opt_${Date.now()}`,
+          senderId: user.uid,
+          text: t,
+          type: 'text',
+          pending: true,
+          createdAt: null,
+          replyTo: replyData,
+          _localTs: Date.now(),
+        };
+        setOptimisticMsgs(prev => [...prev, optimistic]);
+        setPendingCount(c => c + 1);
+      }
     } catch (err) {
       Alert.alert('Error', 'Message failed to send');
       setText(t);
@@ -416,9 +480,11 @@ export default function ChatScreen({ navigation, route }) {
         type: media.type,
         mediaUrl: url,
         fileName: media.name,
+        viewOnce: viewOnceEnabled,
       });
       setPendingMedia(null);
       setUploadPercent(0);
+      setViewOnceEnabled(false);
     } catch (err) {
       setText(caption); // don't lose the caption on failure
       Alert.alert('Upload failed', err.message);
@@ -956,6 +1022,77 @@ export default function ChatScreen({ navigation, route }) {
     }
   }
 
+  // ── Translation ───────────────────────────────────────────────────────────
+
+  async function translateMessage(msgText, targetLang) {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(msgText)}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    return json[0]?.map(t => t[0]).join('') || msgText;
+  }
+
+  async function handleTranslate() {
+    if (!contextMsg || !contextMsg.text) return;
+    setShowContextMenu(false);
+    const msgId = contextMsg.id;
+    const msgText = contextMsg.text;
+    setContextMsg(null);
+    if (translations[msgId]) {
+      // Toggle off
+      setTranslations(prev => { const n = { ...prev }; delete n[msgId]; return n; });
+      return;
+    }
+    setTranslatingId(msgId);
+    try {
+      const targetLang = locale ? locale.split('-')[0] : 'en';
+      const result = await translateMessage(msgText, targetLang);
+      setTranslations(prev => ({ ...prev, [msgId]: result }));
+    } catch (_) {
+      Alert.alert('Translation failed', 'Could not translate this message.');
+    } finally {
+      setTranslatingId(null);
+    }
+  }
+
+  // ── Transcription ─────────────────────────────────────────────────────────
+
+  async function transcribeAudio(audioUrl) {
+    const ASSEMBLY_KEY = '';
+    if (!ASSEMBLY_KEY) return 'Transcription not configured. Add AssemblyAI key in Settings.';
+    return 'Transcription not configured. Add AssemblyAI key in Settings.';
+  }
+
+  async function handleTranscribe() {
+    if (!contextMsg || !contextMsg.mediaUrl) return;
+    setShowContextMenu(false);
+    const msgId = contextMsg.id;
+    const audioUrl = contextMsg.mediaUrl;
+    setContextMsg(null);
+    if (transcriptions[msgId]) {
+      setTranscriptions(prev => { const n = { ...prev }; delete n[msgId]; return n; });
+      return;
+    }
+    setTranscribingId(msgId);
+    try {
+      const result = await transcribeAudio(audioUrl);
+      setTranscriptions(prev => ({ ...prev, [msgId]: result }));
+    } catch (_) {
+      Alert.alert('Transcription failed', 'Could not transcribe this audio.');
+    } finally {
+      setTranscribingId(null);
+    }
+  }
+
+  // ── View Once helpers ─────────────────────────────────────────────────────
+
+  async function markViewOnceViewed(item) {
+    if (!item.viewOnce || item.viewedAt) return;
+    try {
+      const msgRef = doc(db, 'chats', chatId, 'messages', item.id);
+      await updateDoc(msgRef, { viewedAt: serverTimestamp() });
+    } catch (_) {}
+  }
+
   // ── renderMessage ─────────────────────────────────────────────────────────
 
   function renderMessage({ item }) {
@@ -1024,9 +1161,32 @@ export default function ChatScreen({ navigation, route }) {
             )}
 
             {item.type === 'image' && item.mediaUrl && (
+              item.viewOnce && item.viewedAt ? (
+                <View style={styles.viewOnceUsed}>
+                  <Text style={styles.viewOnceUsedText}>🔒 Viewed</Text>
+                </View>
+              ) : item.viewOnce && !item.viewedAt && !isMine ? (
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  onPress={async () => {
+                    try {
+                      await updateDoc(doc(db, 'chats', chatId, 'messages', item.id), { viewedAt: serverTimestamp() });
+                    } catch (_) {}
+                    openMediaSheet(item);
+                  }}
+                >
+                  <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
+                  <View style={styles.viewOnceBadge}>
+                    <Text style={styles.viewOnceBadgeText}>👁 View once</Text>
+                  </View>
+                </TouchableOpacity>
+              ) : (
               <TouchableOpacity
                 activeOpacity={0.9}
-                onPress={() => openMediaSheet(item)}
+                onPress={() => {
+                  if (item.viewOnce && !item.viewedAt && !isMine) markViewOnceViewed(item);
+                  openMediaSheet(item);
+                }}
                 onLongPress={() => {
                   Alert.alert('Image options', '', [
                     { text: '✏️ Edit', onPress: () => navigation.navigate('MediaEditor', { uri: item.mediaUrl, type: item.type, chatId, uploadMedia, sendMessage }) },
@@ -1039,6 +1199,7 @@ export default function ChatScreen({ navigation, route }) {
               >
                 <Image source={{ uri: item.mediaUrl }} style={styles.msgImage} resizeMode="cover" />
               </TouchableOpacity>
+              )
             )}
             {item.type === 'video' && item.mediaUrl && (
               <View>
@@ -1085,18 +1246,26 @@ export default function ChatScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
             {(item.type === 'audio' || item.type === 'voice') && item.mediaUrl && (
-              <TouchableOpacity style={styles.audioRow} onPress={() => playVoiceNote(item.id, item.mediaUrl)}>
-                <Ionicons
-                  name={playingId === item.id ? 'pause-circle' : 'play-circle'}
-                  size={32}
-                  color={isMine ? '#fff' : '#00A86B'}
-                />
-                <Text style={[styles.audioDur, isMine && { color: '#fff' }]}>
-                  {item.duration
-                    ? `${Math.floor(item.duration / 60)}:${String(item.duration % 60).padStart(2, '0')}`
-                    : 'Voice note'}
-                </Text>
-              </TouchableOpacity>
+              <View>
+                <TouchableOpacity style={styles.audioRow} onPress={() => playVoiceNote(item.id, item.mediaUrl)}>
+                  <Ionicons
+                    name={playingId === item.id ? 'pause-circle' : 'play-circle'}
+                    size={32}
+                    color={isMine ? '#fff' : '#00A86B'}
+                  />
+                  <Text style={[styles.audioDur, isMine && { color: '#fff' }]}>
+                    {item.duration
+                      ? `${Math.floor(item.duration / 60)}:${String(item.duration % 60).padStart(2, '0')}`
+                      : 'Voice note'}
+                  </Text>
+                </TouchableOpacity>
+                {transcribingId === item.id && (
+                  <Text style={styles.transcribingText}>Transcribing…</Text>
+                )}
+                {transcriptions[item.id] && (
+                  <Text style={styles.transcriptionText}>{transcriptions[item.id]}</Text>
+                )}
+              </View>
             )}
             {item.type === 'location' && item.latitude != null && item.longitude != null && (
               <TouchableOpacity
@@ -1123,6 +1292,17 @@ export default function ChatScreen({ navigation, route }) {
             {(item.type === 'text' || !item.type) && item.text ? (
               renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }, { fontSize }])
             ) : null}
+            {translations[item.id] && (
+              <View style={styles.translationBlock}>
+                <Text style={styles.translationText}>{translations[item.id]}</Text>
+                <TouchableOpacity onPress={() => setTranslations(prev => { const n = { ...prev }; delete n[item.id]; return n; })}>
+                  <Text style={styles.translationHide}>Translated • Tap to hide</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {translatingId === item.id && (
+              <Text style={styles.translatingLabel}>Translating…</Text>
+            )}
             {item.type === 'location' && !item.latitude && item.text ? (
               <Text style={[styles.msgText, isMine && { color: '#fff' }, { fontSize }]}>{item.text}</Text>
             ) : null}
@@ -1158,7 +1338,10 @@ export default function ChatScreen({ navigation, route }) {
               {item.edited && (
                 <Text style={styles.editedLabel}>(edited)</Text>
               )}
-              {isMine && ticks && (
+              {item.pending && (
+                <Ionicons name="time-outline" size={12} color="rgba(255,255,255,0.6)" />
+              )}
+              {isMine && ticks && !item.pending && (
                 <Text style={[styles.ticks, { color: ticks.color }]}>{ticks.text}</Text>
               )}
             </View>
@@ -1280,6 +1463,13 @@ export default function ChatScreen({ navigation, route }) {
           <TouchableOpacity onPress={unblockContact} style={styles.unblockBtn}>
             <Text style={styles.unblockBtnText}>Unblock</Text>
           </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Pending queue banner */}
+      {pendingCount > 0 && (
+        <View style={styles.pendingQueueBanner}>
+          <Text style={styles.pendingQueueText}>⏳ {pendingCount} message{pendingCount !== 1 ? 's' : ''} pending — will send when online</Text>
         </View>
       )}
 
@@ -1484,6 +1674,15 @@ export default function ChatScreen({ navigation, route }) {
         <TouchableOpacity style={styles.iconBtn} onPress={() => { if (!isBlocked) handleCamera(); }}>
           <Ionicons name="camera-outline" size={24} color="#4a7fa5" />
         </TouchableOpacity>
+        {/* View once toggle — shown only when pendingMedia is active */}
+        {pendingMedia && (
+          <TouchableOpacity
+            style={[styles.iconBtn, viewOnceEnabled && { backgroundColor: 'rgba(0,168,107,0.2)', borderRadius: 20 }]}
+            onPress={() => setViewOnceEnabled(v => !v)}
+          >
+            <Ionicons name={viewOnceEnabled ? 'eye' : 'eye-outline'} size={22} color={viewOnceEnabled ? '#00A86B' : '#4a7fa5'} />
+          </TouchableOpacity>
+        )}
         {/* Send / mic */}
         {(text.trim() || pendingMedia) ? (
           <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isBlocked || sendingMedia}>
@@ -1552,6 +1751,22 @@ export default function ChatScreen({ navigation, route }) {
               <Ionicons name="copy-outline" size={20} color="#E8F4F8" />
               <Text style={styles.contextItemText}>Copy</Text>
             </TouchableOpacity>
+            {(contextMsg?.type === 'text' || !contextMsg?.type) && contextMsg?.text && (
+              <TouchableOpacity style={styles.contextItem} onPress={handleTranslate}>
+                <Ionicons name="language-outline" size={20} color="#E8F4F8" />
+                <Text style={styles.contextItemText}>
+                  {translations[contextMsg?.id] ? 'Hide translation' : 'Translate'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {(contextMsg?.type === 'voice' || contextMsg?.type === 'audio') && contextMsg?.mediaUrl && (
+              <TouchableOpacity style={styles.contextItem} onPress={handleTranscribe}>
+                <Ionicons name="text-outline" size={20} color="#E8F4F8" />
+                <Text style={styles.contextItemText}>
+                  {transcriptions[contextMsg?.id] ? 'Hide transcription' : '🔤 Transcribe'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </TouchableOpacity>
       </Modal>

@@ -100,6 +100,10 @@ export default function GroupChatScreen({ navigation, route }) {
   const [linkPreviews, setLinkPreviews] = useState({});
   const fetchedLinks = useRef(new Set());
 
+  // Mention state
+  const [mentionQuery, setMentionQuery] = useState('');
+  const [showMentionList, setShowMentionList] = useState(false);
+
   // Load participant names, disappearing setting, admins, and description
   useEffect(() => {
     if (!chatId) return;
@@ -526,6 +530,36 @@ export default function GroupChatScreen({ navigation, route }) {
     Share.share({ message: link }).catch(() => {});
   }
 
+  // ── Mention helpers ───────────────────────────────────────────────────────
+
+  function handleTextChange(val) {
+    setText(val);
+    const atIndex = val.lastIndexOf('@');
+    if (atIndex !== -1) {
+      const after = val.slice(atIndex + 1);
+      if (!after.includes(' ')) {
+        setMentionQuery(after.toLowerCase());
+        setShowMentionList(true);
+        return;
+      }
+    }
+    setShowMentionList(false);
+    setMentionQuery('');
+  }
+
+  function insertMention(name) {
+    const atIndex = text.lastIndexOf('@');
+    const newText = text.slice(0, atIndex) + '@' + name + ' ';
+    setText(newText);
+    setShowMentionList(false);
+    setMentionQuery('');
+  }
+
+  const mentionCandidates = participants
+    .filter(uid => uid !== user?.uid)
+    .map(uid => ({ uid, name: memberNames[uid] || uid }))
+    .filter(m => m.name.toLowerCase().includes(mentionQuery));
+
   // ── Poll helpers ──────────────────────────────────────────────────────────
 
   async function handleCreatePoll() {
@@ -742,7 +776,13 @@ export default function GroupChatScreen({ navigation, route }) {
               </View>
             )}
             {(item.type === 'text' || (!item.type)) && item.text ? (
-              renderHighlightedText(item.text, [styles.msgText, isMine && { color: '#fff' }, { fontSize }])
+              <Text style={[styles.msgText, isMine && { color: '#fff' }, { fontSize }]}>
+                {item.text.split(/(\@\w+)/g).map((part, idx) =>
+                  /^\@\w+$/.test(part)
+                    ? <Text key={idx} style={{ color: '#00A86B' }}>{part}</Text>
+                    : part
+                )}
+              </Text>
             ) : null}
 
             {/* Link preview card */}
@@ -892,6 +932,20 @@ export default function GroupChatScreen({ navigation, route }) {
         </View>
       )}
 
+      {showMentionList && mentionCandidates.length > 0 && (
+        <View style={styles.mentionList}>
+          {mentionCandidates.map(m => (
+            <TouchableOpacity
+              key={m.uid}
+              style={styles.mentionItem}
+              onPress={() => insertMention(m.name)}
+            >
+              <Text style={styles.mentionName}>{m.name}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       <View style={styles.inputRow}>
         <TouchableOpacity style={styles.iconBtn} onPress={() => setShowAttachPicker(true)}>
           <Ionicons name="attach" size={24} color="#4a7fa5" />
@@ -907,7 +961,7 @@ export default function GroupChatScreen({ navigation, route }) {
           placeholder="Message..."
           placeholderTextColor="#4a7fa5"
           value={text}
-          onChangeText={setText}
+          onChangeText={handleTextChange}
           multiline
         />
         {text.trim() ? (
@@ -1692,4 +1746,14 @@ const styles = StyleSheet.create({
   pollAddOptionText: { fontSize: 14, color: '#00A86B', fontWeight: '600' },
   pollModalBtns: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end', marginTop: 14 },
   pollModalBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
+
+  mentionList: {
+    backgroundColor: '#0d1b2a', borderTopWidth: 1, borderTopColor: 'rgba(0,168,107,0.2)',
+    maxHeight: 160,
+  },
+  mentionItem: {
+    paddingHorizontal: 16, paddingVertical: 12,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)',
+  },
+  mentionName: { fontSize: 14, color: '#E8F4F8', fontWeight: '500' },
 });
