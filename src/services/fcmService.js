@@ -156,7 +156,6 @@ export async function sendFCMV1Notification(fcmToken, title, body, data = {}, ch
             sound: 'default',
             priority: isCall ? 'MAX' : 'HIGH',
             visibility: isCall ? 'PUBLIC' : 'PRIVATE',
-            // For calls: show as full-screen intent (rings even on lock screen)
             default_sound: true,
             default_vibrate_timings: true,
             notification_count: 1,

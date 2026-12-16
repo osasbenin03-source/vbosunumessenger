@@ -36,6 +36,10 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val remoteData = remoteMessage.data
     val type = remoteData["type"]
+    if (type == "message") {
+      showMessageNotification(remoteData)
+      return
+    }
     if (type != "incoming_call" && type != "group_call") return
 
     val callId       = remoteData["callId"]       ?: return
@@ -47,15 +51,62 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
     val participants = remoteData["participants"] ?: ""
     val scheme       = if (type == "group_call") "group-call" else "call"
 
-    val telecomUsed = tryTelecomIncomingCall(
-      callId, callerName, callerId, calleeId, callType, groupId, participants, scheme
+    showIncomingCallNotification(
+      callId, callerName, callType, type, scheme,
+      callerId, calleeId, groupId, participants
     )
-    if (!telecomUsed) {
-      showIncomingCallNotification(
-        callId, callerName, callType, type, scheme,
-        callerId, calleeId, groupId, participants
-      )
+  }
+
+  private fun showMessageNotification(data: Map<String, String>) {
+    val chatId = data["chatId"] ?: return
+    val title = data["title"] ?: data["senderName"] ?: "New message"
+    val body = data["body"] ?: data["message"] ?: "New message"
+    val chatName = data["chatName"] ?: "Chat"
+    val senderId = data["senderId"] ?: ""
+    val uri = Uri.parse(
+      "howfar://chat?chatId=" + Uri.encode(chatId) +
+        "&chatName=" + Uri.encode(chatName) +
+        "&senderId=" + Uri.encode(senderId)
+    )
+    val launchIntent = Intent(this, MainActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      setData(uri)
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
+    val pendingIntent = PendingIntent.getActivity(
+      this, chatId.hashCode(), launchIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val notificationManager = getSystemService(NotificationManager::class.java)
+    val channelId = "default"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val channel = NotificationChannel(
+        channelId, "Messages", NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        enableVibration(true)
+        vibrationPattern = longArrayOf(0, 100, 100, 100)
+        setSound(
+          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .build()
+        )
+      }
+      notificationManager.createNotificationChannel(channel)
+    }
+    val notification = NotificationCompat.Builder(this, channelId)
+      .setSmallIcon(android.R.drawable.stat_notify_chat)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setContentIntent(pendingIntent)
+      .setAutoCancel(true)
+      .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+      .build()
+    notificationManager.notify(chatId.hashCode(), notification)
   }
 
   private fun tryTelecomIncomingCall(
@@ -325,6 +376,7 @@ module.exports = function withIncomingCall(config) {
 
     ensurePermission(manifest, 'android.permission.WAKE_LOCK');
     ensurePermission(manifest, 'android.permission.USE_FULL_SCREEN_INTENT');
+    ensurePermission(manifest, 'android.permission.POST_NOTIFICATIONS');
     ensurePermission(manifest, 'android.permission.MANAGE_OWN_CALLS');
     ensurePermission(manifest, 'android.permission.READ_PHONE_STATE');
     ensurePermission(manifest, 'android.permission.READ_CALL_LOG');
@@ -340,10 +392,10 @@ module.exports = function withIncomingCall(config) {
       mainActivity.$['android:turnScreenOn'] = 'true';
 
       const intentFilters = mainActivity['intent-filter'] || [];
-      const hasHowfarFilter = intentFilters.some(f =>
+      const howfarFilter = intentFilters.find(f =>
         f?.data?.some(d => d?.$?.['android:scheme'] === 'howfar')
       );
-      if (!hasHowfarFilter) {
+      if (!howfarFilter) {
         intentFilters.push({
           action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
           category: [
@@ -353,8 +405,17 @@ module.exports = function withIncomingCall(config) {
           data: [
             { $: { 'android:scheme': 'howfar', 'android:host': 'call' } },
             { $: { 'android:scheme': 'howfar', 'android:host': 'group-call' } },
+            { $: { 'android:scheme': 'howfar', 'android:host': 'chat' } },
           ],
         });
+      } else {
+        const data = howfarFilter.data || [];
+        for (const host of ['call', 'group-call', 'chat']) {
+          if (!data.some(d => d?.$?.['android:host'] === host)) {
+            data.push({ $: { 'android:scheme': 'howfar', 'android:host': host } });
+          }
+        }
+        howfarFilter.data = data;
       }
       mainActivity['intent-filter'] = intentFilters;
     }
