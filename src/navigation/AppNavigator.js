@@ -22,6 +22,8 @@ import MediaEditorScreen from '../screens/MediaEditorScreen';
 import PermissionsScreen from '../screens/PermissionsScreen';
 import BroadcastScreen from '../screens/BroadcastScreen';
 import ChannelsScreen from '../screens/ChannelsScreen';
+import ReelsScreen from '../screens/ReelsScreen';
+import UploadReelScreen from '../screens/UploadReelScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -81,6 +83,10 @@ function MainTabs({ user }) {
             const icon = focused ? 'radio-button-on' : 'radio-button-off';
             return <Ionicons name={icon} size={size} color={color} />;
           }
+          if (route.name === 'Reels') {
+            const icon = focused ? 'film' : 'film-outline';
+            return <Ionicons name={icon} size={size} color={color} />;
+          }
           if (route.name === 'Groups') {
             const icon = focused ? 'people' : 'people-outline';
             return <Ionicons name={icon} size={size} color={color} />;
@@ -102,6 +108,7 @@ function MainTabs({ user }) {
     >
       <Tab.Screen name="Chats" component={ChatListScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
+      <Tab.Screen name="Reels" component={ReelsScreen} />
       <Tab.Screen name="Channels" component={ChannelsScreen} />
       <Tab.Screen name="Calls" component={CallHistoryScreen} />
       <Tab.Screen name="Groups" component={GroupsStack} />
@@ -122,6 +129,7 @@ function MainStack({ user }) {
       <Stack.Screen name="Spreadsheet" component={SpreadsheetScreen} />
       <Stack.Screen name="MediaEditor" component={MediaEditorScreen} />
       <Stack.Screen name="Broadcast" component={BroadcastScreen} />
+      <Stack.Screen name="UploadReel" component={UploadReelScreen} />
     </Stack.Navigator>
   );
 }

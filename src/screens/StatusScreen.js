@@ -296,6 +296,12 @@ export default function StatusScreen({ navigation }) {
           <TouchableOpacity onPress={onCameraPress} style={{ marginLeft: 16 }}>
             <Ionicons name="camera-outline" size={22} color={C.primaryText} />
           </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('UploadReel')}
+            style={{ marginLeft: 16 }}
+          >
+            <Ionicons name="film-outline" size={22} color={C.primaryText} />
+          </TouchableOpacity>
           <TouchableOpacity onPress={openPrivacySettings} style={{ marginLeft: 16 }}>
             <Ionicons name="settings-outline" size={22} color={C.primaryText} />
           </TouchableOpacity>
