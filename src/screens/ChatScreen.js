@@ -21,17 +21,26 @@ import { db } from '../config/firebase';
 import { listenMessages, sendMessage, markAsRead, listenChatList, getPendingMessages, flushPendingMessages } from '../services/messagingService';
 import { uploadMedia } from '../services/mediaService';
 import { useAuth } from '../hooks/useAuth';
-import { useLanguage } from '../i18n/LanguageContext';
+import { useLanguage, LOCALE_MAP } from '../i18n/LanguageContext';
 import TransliteratingInput from '../i18n/TransliteratingInput';
 import { formatDistanceToNow } from 'date-fns';
 
 const GOOGLE_MAPS_API_KEY = 'AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE';
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
+async function translateText(text, targetLang) {
+  try {
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + targetLang + '&dt=t&q=' + encodeURIComponent(text);
+    const res = await fetch(url);
+    const json = await res.json();
+    return json[0]?.map(t => t[0]).join('') || text;
+  } catch (_) { return null; }
+}
+
 export default function ChatScreen({ navigation, route }) {
   const { chatId, chatName, contactUid, hasUnread } = route.params || {};
   const { user } = useAuth();
-  const { locale } = useLanguage();
+  const { locale, selectedLanguage } = useLanguage();
 
   // Core messages state
   const [messages, setMessages] = useState([]);
@@ -82,6 +91,9 @@ export default function ChatScreen({ navigation, route }) {
   // Document preview state
   const [pendingDoc, setPendingDoc] = useState(null);
   const [showDocPreview, setShowDocPreview] = useState(false);
+
+  // Translated messages state
+  const [translatedMsgs, setTranslatedMsgs] = useState({});
 
   // Pending media preview — picked media waits here until Send is pressed
   const [pendingMedia, setPendingMedia] = useState(null); // { uri, type, name }
@@ -632,6 +644,22 @@ export default function ChatScreen({ navigation, route }) {
     }
   }
 
+  // ── Translation ───────────────────────────────────────────────────────────
+
+  async function translateMessage(msgId, text) {
+    if (!text) return;
+    try {
+      const targetLang = 'en'; // Default to English
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`;
+      const res = await fetch(url);
+      const json = await res.json();
+      const translated = json[0]?.map(t => t[0]).join('') || text;
+      setTranslatedMsgs(prev => ({ ...prev, [msgId]: translated }));
+    } catch (_) {
+      Alert.alert('Translation failed', 'Could not translate this message.');
+    }
+  }
+
   // ── Context menu ──────────────────────────────────────────────────────────
 
   function openContextMenu(item) {
@@ -1032,25 +1060,17 @@ export default function ChatScreen({ navigation, route }) {
   }
 
   async function handleTranslate() {
-    if (!contextMsg || !contextMsg.text) return;
+    const msg = contextMsg;
     setShowContextMenu(false);
-    const msgId = contextMsg.id;
-    const msgText = contextMsg.text;
     setContextMsg(null);
-    if (translations[msgId]) {
-      // Toggle off
-      setTranslations(prev => { const n = { ...prev }; delete n[msgId]; return n; });
-      return;
-    }
-    setTranslatingId(msgId);
-    try {
-      const targetLang = locale ? locale.split('-')[0] : 'en';
-      const result = await translateMessage(msgText, targetLang);
-      setTranslations(prev => ({ ...prev, [msgId]: result }));
-    } catch (_) {
-      Alert.alert('Translation failed', 'Could not translate this message.');
-    } finally {
-      setTranslatingId(null);
+    if (!msg?.text) return;
+    const bcp47 = LOCALE_MAP[selectedLanguage] || selectedLanguage || 'en';
+    const targetLang = bcp47.split('-')[0];
+    const result = await translateText(msg.text, targetLang);
+    if (result !== null) {
+      setTranslations(prev => ({ ...prev, [msg.id]: result }));
+    } else {
+      Alert.alert('Translation failed', 'Could not reach translation service.');
     }
   }
 
@@ -1347,6 +1367,15 @@ export default function ChatScreen({ navigation, route }) {
             </View>
           </View>
           {renderReactions(item)}
+          {/* Translation display */}
+          {translatedMsgs[item.id] && (
+            <View style={styles.translationBox}>
+              <Text style={styles.translationText}>{translatedMsgs[item.id]}</Text>
+              <TouchableOpacity onPress={() => setTranslatedMsgs(prev => { const n = {...prev}; delete n[item.id]; return n; })}>
+                <Text style={styles.translationHide}>🌐 Translated • tap to hide</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </TouchableOpacity>
     );
@@ -2269,6 +2298,9 @@ const styles = StyleSheet.create({
   linkPreviewDesc: { fontSize: 11, color: '#4a7fa5', paddingHorizontal: 8, paddingBottom: 4 },
   linkPreviewDomain: { fontSize: 11, color: '#00A86B', paddingHorizontal: 8, paddingBottom: 8 },
   linkUrl: { fontSize: 13, color: '#00A86B', marginTop: 4, textDecorationLine: 'underline' },
+  translationBox: { marginTop: 4, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'rgba(74,127,165,0.1)', borderRadius: 8, borderLeftWidth: 2, borderLeftColor: '#4a7fa5' },
+  translationText: { fontSize: 13, color: '#E8F4F8', fontStyle: 'italic', marginBottom: 3 },
+  translationHide: { fontSize: 10, color: '#4a7fa5' },
 
   recBar: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: '#0f2033',

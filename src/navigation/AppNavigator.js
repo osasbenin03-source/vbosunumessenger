@@ -20,6 +20,8 @@ import CallHistoryScreen from '../screens/CallHistoryScreen';
 import SpreadsheetScreen from '../screens/SpreadsheetScreen';
 import MediaEditorScreen from '../screens/MediaEditorScreen';
 import PermissionsScreen from '../screens/PermissionsScreen';
+import BroadcastScreen from '../screens/BroadcastScreen';
+import ChannelsScreen from '../screens/ChannelsScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -91,11 +93,16 @@ function MainTabs({ user }) {
             const icon = focused ? 'call' : 'call-outline';
             return <Ionicons name={icon} size={size} color={color} />;
           }
+          if (route.name === 'Channels') {
+            const icon = focused ? 'megaphone' : 'megaphone-outline';
+            return <Ionicons name={icon} size={size} color={color} />;
+          }
         },
       })}
     >
       <Tab.Screen name="Chats" component={ChatListScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
+      <Tab.Screen name="Channels" component={ChannelsScreen} />
       <Tab.Screen name="Calls" component={CallHistoryScreen} />
       <Tab.Screen name="Groups" component={GroupsStack} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
@@ -114,6 +121,7 @@ function MainStack({ user }) {
       <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
       <Stack.Screen name="Spreadsheet" component={SpreadsheetScreen} />
       <Stack.Screen name="MediaEditor" component={MediaEditorScreen} />
+      <Stack.Screen name="Broadcast" component={BroadcastScreen} />
     </Stack.Navigator>
   );
 }
