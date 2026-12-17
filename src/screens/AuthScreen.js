@@ -26,6 +26,7 @@ import {
   sendGmailOTP, verifyGmailOTP,
   generateTOTPSecret, verifyTOTP,
 } from '../services/verificationService';
+import { sendFirebaseOTP, verifyFirebaseOTP, completeSignup } from '../services/firebasePhoneAuth';
 
 const COUNTRIES = [
   { code: 'NG', name: 'Nigeria',        dial: '+234', flag: '🇳🇬' },
@@ -162,6 +163,16 @@ export default function AuthScreen() {
     }, 1000);
   }
 
+  // ── Method 0: Firebase Phone Auth (PRIMARY — real SMS, 10/day free) ──
+  async function tryFirebaseSMS(fp) {
+    const result = await sendFirebaseOTP(fp);
+    setVerifyMethod('firebase_sms');
+    setVerifyState(result);
+    setStep('verify');
+    startResendTimer(60);
+    return true;
+  }
+
   // ── Method 1: Telegram Gateway ────────────────────────────────────────
   async function tryTelegramGateway(fp) {
     const result = await sendTelegramOTP(fp);
@@ -222,9 +233,20 @@ export default function AuthScreen() {
     const fp = `${selectedCountry.dial}${local}`;
     setFullPhone(fp);
 
+    let firebaseError = null;
     let telegramError = null;
     let akidError = null;
 
+    // PRIMARY: Firebase Phone Auth (real SMS, 10/day free, no card)
+    try {
+      await tryFirebaseSMS(fp);
+      setLoading(false);
+      return;
+    } catch (err) {
+      firebaseError = err.message;
+    }
+
+    // FALLBACK 1: Telegram Gateway
     try {
       await tryTelegramGateway(fp);
       setLoading(false);
@@ -233,6 +255,7 @@ export default function AuthScreen() {
       telegramError = err.message;
     }
 
+    // FALLBACK 2: AkidOTP WhatsApp/Telegram reverse
     try {
       await tryAkidOTP(fp);
       setLoading(false);
@@ -241,9 +264,9 @@ export default function AuthScreen() {
       akidError = err.message;
     }
 
-    // Both failed — show email/TOTP with honest error message
+    // All failed — show email/TOTP with honest error message
     setVerifyMethod('email_totp_choice');
-    setVerifyState({ telegramError, akidError });
+    setVerifyState({ firebaseError, telegramError, akidError });
     setStep('verify');
     setLoading(false);
   }
@@ -252,7 +275,13 @@ export default function AuthScreen() {
   async function handleVerify() {
     setLoading(true);
     try {
-      if (verifyMethod === 'telegram_gateway') {
+      if (verifyMethod === 'firebase_sms') {
+        // Firebase Phone Auth — real SMS verification
+        const user = await verifyFirebaseOTP(verifyState.sessionInfo, otpCode);
+        await completeSignup(user, fullPhone, name || fullPhone);
+        await setAppSignedOut(false);
+        setStep('name'); // Go to name step to let user confirm/edit name
+      } else if (verifyMethod === 'telegram_gateway') {
         await verifyTelegramOTP(verifyState.requestId, otpCode);
         setStep('name');
       } else if (verifyMethod === 'gmail_otp') {
@@ -338,6 +367,48 @@ export default function AuthScreen() {
               <Ionicons name="arrow-back" size={20} color="#00A86B" />
               <Text style={styles.backBtnText}>Change number</Text>
             </TouchableOpacity>
+
+            {/* Firebase Phone Auth — PRIMARY SMS verification */}
+            {verifyMethod === 'firebase_sms' && (
+              <>
+                <View style={styles.methodBadge}>
+                  <Text style={styles.methodBadgeIcon}>📱</Text>
+                  <Text style={styles.methodBadgeText}>SMS Verification</Text>
+                </View>
+                <Text style={styles.title}>Check your SMS</Text>
+                <Text style={styles.subtitle}>
+                  We sent a 6-digit code to{'\n'}
+                  <Text style={{ color: '#E8F4F8', fontWeight: '600' }}>{fullPhone}</Text>
+                </Text>
+                <TextInput
+                  style={styles.otpInput}
+                  placeholder="000000"
+                  placeholderTextColor="#4a7fa5"
+                  keyboardType="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChangeText={setOtpCode}
+                  autoFocus
+                  textAlign="center"
+                />
+                <TouchableOpacity
+                  style={[styles.btn, (loading || otpCode.length < 6) && styles.btnDisabled]}
+                  onPress={handleVerify}
+                  disabled={loading || otpCode.length < 6}
+                >
+                  {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Verify</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.resendBtn, resendTimer > 0 && { opacity: 0.4 }]}
+                  onPress={() => tryFirebaseSMS(fullPhone)}
+                  disabled={resendTimer > 0}
+                >
+                  <Text style={styles.resendText}>
+                    {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend code'}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
 
             {/* Telegram Gateway */}
             {verifyMethod === 'telegram_gateway' && (
