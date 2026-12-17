@@ -1,0 +1,14 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": "B1",
+      "file": "src/screens/ReelsScreen.js",
+      "lines": "255-261",
+      "title": "Pagination cursor ordering mismatch — wrong reels delivered on page 2+",
+      "detail": "When a user has no region set (the default for all new users), the initial load queries orderBy('views', 'desc') and stores lastDoc from that result set. The pagination query uses orderBy('createdAt', 'desc') with startAfter(lastDoc). Firestore resolves startAfter using the cursor document's value in the pagination query's own ordering (createdAt), not the original ordering (views), so the second page starts from an arbitrary createdAt position unrelated to where the first page ended. Users without a region will silently receive skipped or duplicated reels on infinite scroll.",
+      "correction": "Track the sort mode used for the initial load (e.g. a sortMode state: 'views' | 'createdAt'). Build the pagination query with the same orderBy as the initial load: orderBy('views', 'desc') + startAfter(lastDoc) when sortMode is 'views', and orderBy('createdAt', 'desc') + startAfter(lastDoc) when sortMode is 'createdAt'."
+    }
+  ],
+  "reviewDoc": "d:\\wireless whatsapp\\.agents\\tasks\\reels-mvp\\review.md"
+}

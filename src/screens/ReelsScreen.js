@@ -222,6 +222,8 @@ export default function ReelsScreen() {
   const [hasMore, setHasMore] = useState(true);
   const [visibleIndex, setVisibleIndex] = useState(0);
   const [muted, setMuted] = useState(true);
+  // Track which orderBy was used on the initial load so pagination uses the same ordering.
+  const [sortMode, setSortMode] = useState('createdAt'); // 'createdAt' | 'views'
 
   async function loadReels(after = null) {
     if (loading || (!hasMore && after)) return;
@@ -244,20 +246,32 @@ export default function ReelsScreen() {
             orderBy('createdAt', 'desc'),
             limit(PAGE_SIZE)
           );
+          setSortMode('createdAt');
         } else {
           q = query(
             collection(db, 'reels'),
             orderBy('views', 'desc'),
             limit(PAGE_SIZE)
           );
+          setSortMode('views');
         }
       } else {
-        q = query(
-          collection(db, 'reels'),
-          orderBy('createdAt', 'desc'),
-          startAfter(after),
-          limit(PAGE_SIZE)
-        );
+        // Use the same ordering as the initial load so startAfter cursor is valid.
+        if (sortMode === 'views') {
+          q = query(
+            collection(db, 'reels'),
+            orderBy('views', 'desc'),
+            startAfter(after),
+            limit(PAGE_SIZE)
+          );
+        } else {
+          q = query(
+            collection(db, 'reels'),
+            orderBy('createdAt', 'desc'),
+            startAfter(after),
+            limit(PAGE_SIZE)
+          );
+        }
       }
 
       const snap = await getDocs(q);
