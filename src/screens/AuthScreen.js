@@ -234,8 +234,6 @@ export default function AuthScreen() {
     setFullPhone(fp);
 
     let firebaseError = null;
-    let telegramError = null;
-    let akidError = null;
 
     // PRIMARY: Firebase Phone Auth (real SMS, 10/day free, no card)
     try {
@@ -246,29 +244,13 @@ export default function AuthScreen() {
       firebaseError = err.message;
     }
 
-    // FALLBACK 1: Telegram Gateway
-    try {
-      await tryTelegramGateway(fp);
-      setLoading(false);
-      return;
-    } catch (err) {
-      telegramError = err.message;
-    }
-
-    // FALLBACK 2: AkidOTP WhatsApp/Telegram reverse
-    try {
-      await tryAkidOTP(fp);
-      setLoading(false);
-      return;
-    } catch (err) {
-      akidError = err.message;
-    }
-
-    // All failed — show email/TOTP with honest error message
-    setVerifyMethod('email_totp_choice');
-    setVerifyState({ firebaseError, telegramError, akidError });
-    setStep('verify');
+    // All methods failed — show error clearly
     setLoading(false);
+    Alert.alert(
+      'Verification unavailable',
+      `Could not send SMS to ${fp}.\n\nReason: ${firebaseError}\n\nPlease check your phone number and try again.`,
+      [{ text: 'Try again', style: 'default' }]
+    );
   }
 
   // ── Verify ────────────────────────────────────────────────────────────

@@ -19,8 +19,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#008751"
+        "foregroundImage": "./assets/logo.png",
+        "backgroundColor": "#000000"
       },
       "package": "com.obosa.vbosunum",
       "googleServicesFile": "./google-services.json",
