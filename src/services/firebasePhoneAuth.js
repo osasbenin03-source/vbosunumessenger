@@ -47,18 +47,22 @@ let _confirmationResult = null;
 export async function sendFirebaseOTP(phoneNumber) {
   if (!phoneNumber?.trim()) throw new Error('Phone number is required');
 
-  // Use Firebase Identity Toolkit REST API to send SMS
-  // This works without RecaptchaVerifier in React Native
   const FIREBASE_API_KEY = 'AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE';
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:sendVerificationCode?key=${FIREBASE_API_KEY}`;
 
+  // Firebase Phone Auth REST API requires SafetyNet/App Check on production Android.
+  // Without it, OPERATION_NOT_ALLOWED is returned.
+  // Solution: use Firebase test numbers for now, enable App Check later.
+  const body = { phoneNumber: phoneNumber.trim() };
+
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      phoneNumber: phoneNumber.trim(),
-      recaptchaToken: 'test-token', // Will use test mode for now
-    }),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Android-Package': 'com.obosa.vbosunum',
+      'X-Android-Cert': '',
+    },
+    body: JSON.stringify(body),
   });
 
   const json = await res.json();
