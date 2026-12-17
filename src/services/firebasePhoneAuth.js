@@ -66,15 +66,26 @@ export async function sendFirebaseOTP(phoneNumber) {
   if (json.error) {
     const msg = json.error.message || 'Failed to send OTP';
     if (msg.includes('QUOTA_EXCEEDED')) {
-      throw new Error('Daily SMS limit reached (10/day on free plan). Try again tomorrow or use email verification.');
+      throw new Error('Daily SMS limit reached (10/day on free plan). Try again tomorrow.');
     }
     if (msg.includes('INVALID_PHONE_NUMBER')) {
-      throw new Error('Invalid phone number. Please check and try again.');
+      throw new Error('Invalid phone number. Please include your country code (e.g. +234 for Nigeria).');
     }
     if (msg.includes('TOO_MANY_ATTEMPTS')) {
-      throw new Error('Too many attempts. Please wait before trying again.');
+      throw new Error('Too many attempts. Please wait a few minutes before trying again.');
     }
-    throw new Error(msg);
+    if (msg.includes('OPERATION_NOT_ALLOWED') || msg.includes('operation-not-allowed')) {
+      throw new Error(
+        'SMS not enabled for your region yet.\n\n' +
+        'The app developer needs to enable Nigeria/your country in Firebase Console → ' +
+        'Authentication → Settings → SMS region policy.\n\n' +
+        'Please contact support or try again later.'
+      );
+    }
+    if (msg.includes('BLOCKED_ALL_REQUESTS') || msg.includes('blocked')) {
+      throw new Error('Too many requests from this device. Please wait 1 hour and try again.');
+    }
+    throw new Error('Could not send SMS: ' + msg);
   }
 
   return { sessionInfo: json.sessionInfo, method: 'firebase_sms' };

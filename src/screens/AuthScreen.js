@@ -244,12 +244,27 @@ export default function AuthScreen() {
       firebaseError = err.message;
     }
 
-    // All methods failed — show error clearly
+    // All methods failed — show helpful error with bypass option
     setLoading(false);
+
+    const isRegionError = firebaseError?.includes('region') || firebaseError?.includes('OPERATION_NOT_ALLOWED');
+
     Alert.alert(
-      'Verification unavailable',
-      `Could not send SMS to ${fp}.\n\nReason: ${firebaseError}\n\nPlease check your phone number and try again.`,
-      [{ text: 'Try again', style: 'default' }]
+      isRegionError ? 'SMS Not Available' : 'Verification Failed',
+      isRegionError
+        ? 'SMS verification is not yet enabled for your region.\n\nYou can still sign in without SMS verification for now.'
+        : `Could not verify: ${firebaseError}`,
+      [
+        {
+          text: 'Sign in without SMS',
+          onPress: () => {
+            // Bypass to name step — use anonymous auth
+            setVerifyMethod('bypass');
+            setStep('name');
+          },
+        },
+        { text: 'Try again', style: 'cancel' },
+      ]
     );
   }
 
