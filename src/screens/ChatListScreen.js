@@ -369,6 +369,7 @@ export default function ChatListScreen({ navigation }) {
             style={styles.headerIconBtn}
             onPress={() => Alert.alert('Menu', '', [
               { text: 'New group', onPress: () => navigation.navigate('Contacts') },
+              { text: '📢 New Broadcast', onPress: () => navigation.navigate('Broadcast') },
               { text: 'Archived chats', onPress: () => setShowArchived(true) },
               { text: 'Settings', onPress: () => navigation.navigate('Settings') },
               { text: 'Cancel', style: 'cancel' },
