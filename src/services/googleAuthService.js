@@ -34,11 +34,16 @@ WebBrowser.maybeCompleteAuthSession();
 // Web client ID (or Google Cloud Console → APIs & Credentials → OAuth 2.0
 // Client IDs → Web client).
 export const GOOGLE_WEB_CLIENT_ID = '831386733039-f5rtafletsh8a5vg33g5i2tgmu2t69ns.apps.googleusercontent.com';
-// Android Client ID. Firebase's refreshed google-services.json lists this
-// auto-created OAuth client (client_type 3) under oauth_client — its value
-// currently equals the Web client id above, which Firebase generates for
-// Google Sign-In on installed apps.
-export const GOOGLE_ANDROID_CLIENT_ID = '831386733039-f5rtafletsh8a5vg33g5i2tgmu2t69ns.apps.googleusercontent.com';
+// Android Client ID — this is NOT the same as the Web Client ID above.
+// You need a real Android OAuth 2.0 client (installed-app type, not web type).
+// How to get it:
+//   1. Build a development APK first (eas build --profile development --platform android)
+//   2. Get the SHA-1 from the build: eas credentials (or from Google Play / Keystore)
+//   3. Google Cloud Console → APIs & Credentials → + Create Credentials →
+//      OAuth client ID → Android → package: com.obosa.vbosunum → paste SHA-1
+//   4. Copy the generated client ID here.
+// Until then Google will reject the sign-in with redirect_uri_mismatch on Android.
+export const GOOGLE_ANDROID_CLIENT_ID = '831386733039-android-oauth-client-id-here';
 // iOS Client ID (type 3). Always passed to the provider so its client-id
 // invariant cannot throw while AuthScreen renders on an iOS build before
 // the id has been replaced.
