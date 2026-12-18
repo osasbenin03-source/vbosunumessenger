@@ -2,6 +2,7 @@
   "expo": {
     "name": "HowFar Messenger",
     "slug": "howfar-messenger",
+    "scheme": "com.obosa.vbosunum",
     "version": "1.0.0",
     "runtimeVersion": "1.0.0",
     "orientation": "portrait",
