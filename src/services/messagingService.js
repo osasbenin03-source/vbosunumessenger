@@ -6,7 +6,7 @@ import {
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { db } from '../config/firebase';
-import { sendPushNotification, sendMessagePushNotification } from './notificationService';
+import { sendMessagePushNotification } from './notificationService';
 
 // ── Offline queue helpers ─────────────────────────────────────────────────
 

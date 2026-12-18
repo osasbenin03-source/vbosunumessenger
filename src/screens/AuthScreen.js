@@ -19,7 +19,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import {
   useGoogleAuth, signInWithGoogle, linkPhoneToCurrentUser,
-  signOutGoogle, isGoogleAuthConfigured, describeAuthError,
+  signOutGoogle, isGoogleAuthConfigured, getGoogleAuthSetupMessage,
+  describeAuthError,
 } from '../services/googleAuthService';
 
 const COUNTRIES = [
@@ -55,8 +56,9 @@ const COUNTRIES = [
   { code: 'MX', name: 'Mexico',         dial: '+52',  flag: '🇲🇽' },
 ];
 
-const NOT_CONFIGURED_MESSAGE =
-  'Google Sign-In is not configured yet — add the Web Client ID in googleAuthService.js';
+// Names every client id that is still a placeholder (Web first, then any
+// of Android/iOS), pulled from the service so screen and banner never drift.
+const NOT_CONFIGURED_MESSAGE = getGoogleAuthSetupMessage();
 
 // Steps: google → phone (phone step only shown for accounts with no linked number)
 export default function AuthScreen() {
@@ -67,6 +69,10 @@ export default function AuthScreen() {
   const [countrySearch, setCountrySearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // True between the browser returning from the Google prompt and the
+  // provider delivering the response (including its background code/token
+  // exchange). If it stalls, the timer below surfaces a message.
+  const [awaitingResponse, setAwaitingResponse] = useState(false);
 
   // Google profile data for the account that just signed in
   const [profile, setProfile] = useState({ displayName: '', email: '', photoURL: '' });
@@ -80,9 +86,14 @@ export default function AuthScreen() {
   );
 
   async function handleGoogleResponse(res) {
+    setAwaitingResponse(false);
     setError('');
     if (res.type === 'dismiss' || res.type === 'cancel') {
       setError('Google sign-in was cancelled.');
+      return;
+    }
+    if (res.type === 'error') {
+      setError(describeAuthError(res.error || new Error('Google sign-in failed.')));
       return;
     }
     setLoading(true);
@@ -116,7 +127,14 @@ export default function AuthScreen() {
       setError('Google sign-in is still loading — tap again in a moment.');
       return;
     }
-    promptAsync().catch(err => setError(describeAuthError(err)));
+    promptAsync()
+      .then(() => {
+        // The browser session returned; the hook's response (and the token
+        // exchange behind it) should follow. Track it so a stalled exchange
+        // cannot leave the screen idle and silent forever.
+        setAwaitingResponse(true);
+      })
+      .catch(err => setError(describeAuthError(err)));
   }
 
   // React to the OAuth response coming back from the Google prompt
@@ -136,6 +154,18 @@ export default function AuthScreen() {
     }, 30000);
     return () => clearTimeout(timer);
   }, [loading]);
+
+  // Fallback: the provider only fulfills `response` after its background token
+  // exchange finishes. If that fetch dies (offline right after the browser
+  // step), response never arrives — surface a message instead of idling.
+  useEffect(() => {
+    if (!awaitingResponse) return;
+    const timer = setTimeout(() => {
+      setAwaitingResponse(false);
+      setError('Google sign-in did not finish — check your connection and tap Continue again.');
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [awaitingResponse]);
 
   async function handleLinkPhone() {
     if (!phone.trim()) {
