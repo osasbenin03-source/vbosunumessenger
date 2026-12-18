@@ -13,10 +13,15 @@
       "resizeMode": "contain",
       "backgroundColor": "#008751"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.obosa.vbosunum"
+      "bundleIdentifier": "com.obosa.vbosunum",
+      "infoPlist": {
+        "NSContactsUsageDescription": "Allow $(PRODUCT_NAME) to access your contacts"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -63,7 +68,7 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "howfar-messenger"
+        "projectId": "f4e27aea-7f49-4e35-845d-9689e8da3b3e"
       },
       "FIREBASE_API_KEY": "AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE",
       "FIREBASE_AUTH_DOMAIN": "ja-messenger-a4d4b.firebaseapp.com",
@@ -74,6 +79,7 @@
       "SUPABASE_ANON_KEY": "sb_publishable_xIfu2Udz2lhalstVc9a5BA_Qp72gP69",
       "METERED_DOMAIN": "9jamessenger.metered.live",
       "METERED_SECRET": "vsl842MrogMnE-JPF1jQsluy6WaZtioEG6sAyTvC5yMYiPaP"
-    }
+    },
+    "owner": "osasbenin"
   }
 }

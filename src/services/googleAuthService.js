@@ -1,25 +1,21 @@
 /**
  * Google Sign-In Authentication Service
  *
- * Uses expo-auth-session's Google provider + Firebase Google Auth.
- * Free (no SMS billing) and one Google account is linked one-to-one
- * with a phone number via the `phoneIndex/{phone}` Firestore collection.
+ * Uses expo-auth-session's Google provider (useIdTokenAuthRequest) with
+ * Firebase Google Auth. This flow uses only the Web Client ID and works on
+ * Android and iOS without needing a separate native OAuth client registered
+ * per platform. Free — no SMS billing required.
  *
- * Setup required (user action):
- * 1. Firebase Console → Authentication → Sign-in method → Google → Enable
- *    (this also adds the OAuth clients to the project and fills the
- *    `oauth_client` list in google-services.json).
- * 2. Replace GOOGLE_WEB_CLIENT_ID below with the Web client ID from
- *    Firebase Console → Settings → General → Your apps → Web client ID.
- * 3. Keep GOOGLE_ANDROID_CLIENT_ID in sync with the client_type 3 entry
- *    in google-services.json → oauth_client.
- * 4. Replace GOOGLE_IOS_CLIENT_ID with the iOS OAuth client ID if/when
- *    an iOS build ships.
+ * One Gmail = one HowFar account, enforced by Firebase UID.
+ * One phone = one account, enforced by Firestore phoneIndex/{phone}.
+ *
+ * Setup: Firebase Console → Authentication → Sign-in method → Google → Enable.
+ * The Web Client ID below is already set from Firebase Console.
  */
 
-import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
+import { ResponseType } from 'expo-auth-session';
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { parsePhoneNumber } from 'libphonenumber-js';
@@ -30,124 +26,46 @@ import { setAppSignedOut } from './authSession';
 // Complete the auth session when redirected back to the app
 WebBrowser.maybeCompleteAuthSession();
 
-// Web Client ID from Firebase Console → Settings → General → Your apps →
-// Web client ID (or Google Cloud Console → APIs & Credentials → OAuth 2.0
-// Client IDs → Web client).
+// Web Client ID from Firebase Console → Settings → General → Your apps → Web client ID.
+// This is the only client ID required. The IdToken flow works with just this on all platforms.
 export const GOOGLE_WEB_CLIENT_ID = '831386733039-f5rtafletsh8a5vg33g5i2tgmu2t69ns.apps.googleusercontent.com';
-// Android Client ID — this is NOT the same as the Web Client ID above.
-// You need a real Android OAuth 2.0 client (installed-app type, not web type).
-// How to get it:
-//   1. Build a development APK first (eas build --profile development --platform android)
-//   2. Get the SHA-1 from the build: eas credentials (or from Google Play / Keystore)
-//   3. Google Cloud Console → APIs & Credentials → + Create Credentials →
-//      OAuth client ID → Android → package: com.obosa.vbosunum → paste SHA-1
-//   4. Copy the generated client ID here.
-// Until then Google will reject the sign-in with redirect_uri_mismatch on Android.
-export const GOOGLE_ANDROID_CLIENT_ID = '831386733039-android-oauth-client-id-here';
-// iOS Client ID (type 3). Always passed to the provider so its client-id
-// invariant cannot throw while AuthScreen renders on an iOS build before
-// the id has been replaced.
-export const GOOGLE_IOS_CLIENT_ID = '831386733039-ios-client-id-here';
 
-// Placeholder fragments used to detect unconfigured client IDs robustly
-const PLACEHOLDER_FRAGMENTS = [
-  'your_web_client_id_here',
-  'your_web_client_id',
-  'android-client-id-here',
-  'android_client_id_here',
-  'ios-client-id-here',
-  'ios_client_id_here',
-  'replace-me',
-  'replace_me',
-  'todo',
-  'xxx',
-  'changeme',
-  'placeholder',
-];
-
-// Real Google OAuth client ids always look like
-// <project-number>-<hash>.apps.googleusercontent.com
+// Placeholder detection — real Google client IDs match this pattern
 const CLIENT_ID_PATTERN = /^[0-9]+-[0-9a-z]+\.apps\.googleusercontent\.com$/;
+const PLACEHOLDER_FRAGMENTS = [
+  'your_web_client_id_here', 'your_web_client_id', 'replace-me', 'replace_me',
+  'todo', 'xxx', 'changeme', 'placeholder',
+];
 
 function looksLikeRealClientId(value) {
   if (!value || typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!CLIENT_ID_PATTERN.test(trimmed)) return false;
   const lowered = trimmed.toLowerCase();
-  return !PLACEHOLDER_FRAGMENTS.some(fragment => lowered.includes(fragment));
+  return !PLACEHOLDER_FRAGMENTS.some(f => lowered.includes(f));
 }
 
-/**
- * Human names of the client-id constants that are still placeholders for the
- * given platform ('ios' | 'android' | anything else → web), in
- * setup-instruction order. Empty array once every id the running platform
- * needs is configured, so an Android-only release is not blocked by an
- * unfilled iOS id.
- */
-export function getGoogleAuthConfigIssues(platform = getGoogleAuthPlatform()) {
-  const issues = [];
-  if (!looksLikeRealClientId(GOOGLE_WEB_CLIENT_ID)) issues.push('Web Client ID');
-  if (platform === 'android' && !looksLikeRealClientId(GOOGLE_ANDROID_CLIENT_ID)) {
-    issues.push('Android Client ID');
-  }
-  if (platform === 'ios' && !looksLikeRealClientId(GOOGLE_IOS_CLIENT_ID)) {
-    issues.push('iOS Client ID');
-  }
-  return issues;
-}
-
-/**
- * True only when every client ID needed by the Google provider has been
- * replaced with a real value. The AuthScreen uses this to show a friendly
- * "not configured yet" message instead of failing inside the OAuth prompt.
- */
 export function isGoogleAuthConfigured() {
-  return getGoogleAuthConfigIssues().length === 0;
+  return looksLikeRealClientId(GOOGLE_WEB_CLIENT_ID);
 }
 
-/**
- * Banner/error text shown while any client id is still a placeholder.
- * Always leads with the required Web Client ID sentence, then names the
- * other ids that are still missing so the user knows the full remaining
- * setup instead of discovering blockers one rebuild at a time.
- */
 export function getGoogleAuthSetupMessage() {
-  const issues = getGoogleAuthConfigIssues();
-  if (issues.length === 0) return '';
-  let message;
-  if (issues.includes('Web Client ID')) {
-    message = 'Google Sign-In is not configured yet — add the Web Client ID in googleAuthService.js';
-  } else {
-    message = 'Google Sign-In is not configured yet for this device';
-  }
-  const extras = issues.filter(issue => issue !== 'Web Client ID');
-  if (extras.length > 0) {
-    message += `. Also still missing: ${extras.join(' and ')} (same file).`;
-  }
-  return message;
+  if (isGoogleAuthConfigured()) return '';
+  return 'Google Sign-In is not configured yet — add the Web Client ID in googleAuthService.js';
 }
 
 /**
- * The platform the auth flow is currently running on. Android is the
- * shipping platform today; an iOS build additionally needs a real iOS
- * client id before the OAuth prompt will succeed there.
- */
-export function getGoogleAuthPlatform() {
-  return Platform.OS;
-}
-
-/**
- * Hook to use in AuthScreen component.
- * Returns [request, response, promptAsync]
- * Call promptAsync() to trigger Google sign-in
+ * Hook used in AuthScreen.
+ * Uses useIdTokenAuthRequest so we get id_token directly — no Android/iOS
+ * native OAuth client needed, only the Web Client ID.
+ * Returns [request, response, promptAsync].
  */
 export function useGoogleAuth() {
-  return Google.useAuthRequest({
-    webClientId: GOOGLE_WEB_CLIENT_ID,
-    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
-    iosClientId: GOOGLE_IOS_CLIENT_ID, // keeps the provider's iOS client-id invariant satisfied at render
-    scopes: ['profile', 'email'],
-    selectAccount: true, // Always show account picker
+  return Google.useIdTokenAuthRequest({
+    clientId: GOOGLE_WEB_CLIENT_ID,
+    responseType: ResponseType.IdToken,
+    scopes: ['profile', 'email', 'openid'],
+    selectAccount: true,
   });
 }
 
@@ -161,10 +79,8 @@ function extractGoogleTokens(response) {
 }
 
 /**
- * Canonical Firestore key for a phone number. Strictly validates the input
- * with libphonenumber-js so a malformed "+2341"-style entry can never
- * become a phoneIndex document — unlike the shared contactsService helper,
- * which deliberately passes through unparseable "+" strings.
+ * Strict E.164 phone normalizer. Rejects malformed "+..." inputs that
+ * the shared contactsService helper passes through.
  */
 function normalizePhoneKey(raw) {
   const cleaned = String(raw || '').replace(/[\s\-().]/g, '');
@@ -205,17 +121,14 @@ async function getUserProfile(uid) {
 }
 
 /**
- * Enforce one-phone-one-account and one-gmail-one-account:
- * - Refuse when this uid already has a DIFFERENT phone linked.
- * - Refuse when `phoneIndex/{phone}` exists and points at another uid.
- * - Write users/{uid} (with phoneNumber) BEFORE creating phoneIndex/{phone},
- *   because the Firestore rules require the caller's users doc to already
- *   carry the same phoneNumber when the index doc is created.
- * - phoneIndex docs are create-only by rules, so the conflict branch never
- *   attempts an overwrite.
+ * Write users/{uid} first (Firestore rule cross-reads it during phoneIndex create),
+ * then publicProfiles/{uid}, then phoneIndex/{phone}.
+ * phoneIndex is create-only by rules — conflict check happens before this call.
  */
 async function writeLinkedProfile(user, phoneKey) {
   const existing = await getUserProfile(user.uid);
+
+  // Guard: one account = one phone number
   if (existing?.phoneNumber && existing.phoneNumber !== phoneKey) {
     throw new Error('This account is already linked to a different phone number.');
   }
@@ -241,9 +154,9 @@ async function writeLinkedProfile(user, phoneKey) {
     authMethod: 'google',
   };
 
-  // users/{uid} first — the phoneIndex create rule reads this doc's
-  // phoneNumber and compares it with the index document id.
+  // users/{uid} written FIRST — phoneIndex create rule cross-reads this doc's phoneNumber
   await setDoc(doc(db, 'users', user.uid), userData, { merge: true });
+
   await setDoc(doc(db, 'publicProfiles', user.uid), {
     uid: user.uid,
     phoneNumber: phoneKey,
@@ -253,6 +166,7 @@ async function writeLinkedProfile(user, phoneKey) {
     isOnline: true,
   }, { merge: true });
 
+  // phoneIndex created last, after users/{uid} is confirmed written
   if (!phoneSnap.exists()) {
     await setDoc(doc(db, 'phoneIndex', phoneKey), {
       uid: user.uid,
@@ -265,17 +179,15 @@ async function writeLinkedProfile(user, phoneKey) {
   registerForPushNotifications(user.uid).catch(() => {});
 }
 
-// ── Public API used by AuthScreen ───────────────────────────────────────
+// ── Public API ──────────────────────────────────────────────────────────
 
 /**
  * Complete Google sign-in after the OAuth response arrives.
+ * Does NOT create users/{uid} until a phone is linked, so useAuth()
+ * keeps the Auth screen mounted during the two-step flow.
  *
- * Signs in to Firebase with the Google credential and reports whether a
- * phone number is still needed. The users/{uid} document is NOT created
- * until the phone is linked, so the app does not navigate away mid-signup.
- *
- * @param {object} response - From Google.useAuthRequest response
- * @returns {{ user: object, needsPhone: boolean, profile: object }}
+ * @param {object} response - From useGoogleAuth response
+ * @returns {{ user, needsPhone: boolean, profile }}
  */
 export async function signInWithGoogle(response) {
   if (response?.type !== 'success') {
@@ -283,8 +195,8 @@ export async function signInWithGoogle(response) {
   }
 
   const { idToken, accessToken } = extractGoogleTokens(response);
-  if (!idToken && !accessToken) {
-    throw new Error('Google sign-in did not return a token — please try again.');
+  if (!idToken) {
+    throw new Error('Google sign-in did not return an ID token — please try again.');
   }
 
   const credential = GoogleAuthProvider.credential(idToken, accessToken);
@@ -295,7 +207,7 @@ export async function signInWithGoogle(response) {
   const linkedPhone = existing?.phoneNumber || '';
 
   if (linkedPhone) {
-    // Returning user — refresh presence and let the navigator take over.
+    // Returning user — refresh presence only
     await setDoc(doc(db, 'users', user.uid), {
       lastSeen: serverTimestamp(),
       isOnline: true,
@@ -309,7 +221,7 @@ export async function signInWithGoogle(response) {
 }
 
 /**
- * Link the currently signed-in Google account to a phone number.
+ * Link the signed-in Google account to a phone number.
  * Called from the phone-entry step of AuthScreen.
  */
 export async function linkPhoneToCurrentUser(phoneNumber) {
@@ -323,22 +235,20 @@ export async function linkPhoneToCurrentUser(phoneNumber) {
 }
 
 /**
- * Sign out of the Google/Firebase session (used when the user wants to
- * pick a different Google account after a phone-number conflict).
+ * Sign out — used when user wants to pick a different Google account
+ * after a phone number conflict.
  */
 export async function signOutGoogle() {
   await setAppSignedOut(true);
   try {
     await auth.signOut();
   } catch (_) {
-    // Ignore — the session is treated as signed out locally regardless.
+    // Treat as signed out locally regardless
   }
 }
 
 /**
  * Check if a signed-in account already has a HowFar profile.
- * Pass no uid to check the current Firebase user.
- * Returns the users/{uid} data if found, null otherwise.
  */
 export async function checkExistingGoogleAccount(googleUid) {
   const uid = googleUid || auth.currentUser?.uid;
@@ -347,7 +257,7 @@ export async function checkExistingGoogleAccount(googleUid) {
 }
 
 /**
- * Map auth errors to friendly, user-facing messages.
+ * Map errors to friendly user-facing messages.
  */
 export function describeAuthError(err) {
   const message = String(err?.message || err || '');
