@@ -15,6 +15,7 @@
 
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
+import * as AuthSession from 'expo-auth-session';
 import { ResponseType } from 'expo-auth-session';
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
@@ -56,14 +57,18 @@ export function getGoogleAuthSetupMessage() {
 
 /**
  * Hook used in AuthScreen.
- * Uses useIdTokenAuthRequest so we get id_token directly — no Android/iOS
- * native OAuth client needed, only the Web Client ID.
+ * Routes through Expo's auth proxy (https://auth.expo.io) so Google accepts
+ * the redirect from a web-type OAuth client on a native Android app.
+ * No Android OAuth client registration needed.
  * Returns [request, response, promptAsync].
  */
 export function useGoogleAuth() {
   return Google.useIdTokenAuthRequest({
     clientId: GOOGLE_WEB_CLIENT_ID,
-    responseType: ResponseType.IdToken,
+    redirectUri: AuthSession.makeRedirectUri({
+      useProxy: true,
+      projectNameForProxy: '@osasbenin/howfar-messenger',
+    }),
     scopes: ['profile', 'email', 'openid'],
     selectAccount: true,
   });
