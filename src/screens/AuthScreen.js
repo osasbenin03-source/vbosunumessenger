@@ -69,36 +69,28 @@ export default function AuthScreen() {
   const [countrySearch, setCountrySearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  // True between the browser returning from the Google prompt and the
-  // provider delivering the response (including its background code/token
-  // exchange). If it stalls, the timer below surfaces a message.
-  const [awaitingResponse, setAwaitingResponse] = useState(false);
 
   // Google profile data for the account that just signed in
   const [profile, setProfile] = useState({ displayName: '', email: '', photoURL: '' });
 
   const configured = isGoogleAuthConfigured();
-  const [request, response, promptAsync] = useGoogleAuth();
+  const { signIn } = useGoogleAuth();
 
   const filteredCountries = COUNTRIES.filter(c =>
     c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
     c.dial.includes(countrySearch)
   );
 
-  async function handleGoogleResponse(res) {
-    setAwaitingResponse(false);
+  async function handleGooglePress() {
     setError('');
-    if (res.type === 'dismiss' || res.type === 'cancel') {
-      setError('Google sign-in was cancelled.');
-      return;
-    }
-    if (res.type === 'error') {
-      setError(describeAuthError(res.error || new Error('Google sign-in failed.')));
+    if (!configured) {
+      setError(NOT_CONFIGURED_MESSAGE);
       return;
     }
     setLoading(true);
     try {
-      const result = await signInWithGoogle(res);
+      const idToken = await signIn();
+      const result = await signInWithGoogle(idToken);
       setProfile({
         displayName: result.profile.displayName,
         email: result.profile.email,
@@ -108,41 +100,12 @@ export default function AuthScreen() {
         setPhone('');
         setStep('phone');
       }
-      // needsPhone === false → users/{uid} already exists with a linked
-      // phone; useAuth() in AppNavigator swaps this screen for the app.
     } catch (err) {
       setError(describeAuthError(err));
     } finally {
       setLoading(false);
     }
   }
-
-  function handleGooglePress() {
-    setError('');
-    if (!configured) {
-      setError(NOT_CONFIGURED_MESSAGE);
-      return;
-    }
-    if (!request) {
-      setError('Google sign-in is still loading — tap again in a moment.');
-      return;
-    }
-    promptAsync()
-      .then(() => {
-        // The browser session returned; the hook's response (and the token
-        // exchange behind it) should follow. Track it so a stalled exchange
-        // cannot leave the screen idle and silent forever.
-        setAwaitingResponse(true);
-      })
-      .catch(err => setError(describeAuthError(err)));
-  }
-
-  // React to the OAuth response coming back from the Google prompt
-  useEffect(() => {
-    if (!response) return;
-    handleGoogleResponse(response);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [response]);
 
   // Fallback: if we're in the loading state but the OAuth background exchange
   // never resolves (network cut after the browser step), unblock the UI after 30s.
@@ -154,18 +117,6 @@ export default function AuthScreen() {
     }, 30000);
     return () => clearTimeout(timer);
   }, [loading]);
-
-  // Fallback: the provider only fulfills `response` after its background token
-  // exchange finishes. If that fetch dies (offline right after the browser
-  // step), response never arrives — surface a message instead of idling.
-  useEffect(() => {
-    if (!awaitingResponse) return;
-    const timer = setTimeout(() => {
-      setAwaitingResponse(false);
-      setError('Google sign-in did not finish — check your connection and tap Continue again.');
-    }, 30000);
-    return () => clearTimeout(timer);
-  }, [awaitingResponse]);
 
   async function handleLinkPhone() {
     if (!phone.trim()) {

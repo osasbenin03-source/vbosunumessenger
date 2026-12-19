@@ -14,9 +14,7 @@
  */
 
 import * as WebBrowser from 'expo-web-browser';
-import * as Google from 'expo-auth-session/providers/google';
-import * as AuthSession from 'expo-auth-session';
-import { ResponseType } from 'expo-auth-session';
+import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { parsePhoneNumber } from 'libphonenumber-js';
@@ -57,21 +55,22 @@ export function getGoogleAuthSetupMessage() {
 
 /**
  * Hook used in AuthScreen.
- * Routes through Expo's auth proxy (https://auth.expo.io) so Google accepts
- * the redirect from a web-type OAuth client on a native Android app.
- * No Android OAuth client registration needed.
- * Returns [request, response, promptAsync].
+ * Uses the native Google Sign-In SDK via @react-native-google-signin/google-signin.
+ * Returns { signIn } where signIn() resolves with an idToken string.
  */
 export function useGoogleAuth() {
-  return Google.useIdTokenAuthRequest({
-    clientId: GOOGLE_WEB_CLIENT_ID,
-    redirectUri: AuthSession.makeRedirectUri({
-      useProxy: true,
-      projectNameForProxy: '@osasbenin/howfar-messenger',
-    }),
-    scopes: ['profile', 'email', 'openid'],
-    selectAccount: true,
+  GoogleSignin.configure({
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+    offlineAccess: false,
   });
+  const signIn = async () => {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const userInfo = await GoogleSignin.signIn();
+    const idToken = userInfo?.data?.idToken ?? userInfo?.idToken ?? null;
+    if (!idToken) throw new Error('Google sign-in did not return an ID token — please try again.');
+    return idToken;
+  };
+  return { signIn };
 }
 
 // ── Internal helpers ────────────────────────────────────────────────────
@@ -187,41 +186,42 @@ async function writeLinkedProfile(user, phoneKey) {
 // ── Public API ──────────────────────────────────────────────────────────
 
 /**
- * Complete Google sign-in after the OAuth response arrives.
+ * Complete Google sign-in after the native SDK returns an idToken.
+ * Accepts either an idToken string directly (new flow) or the old
+ * expo-auth-session response object (legacy backward-compat path).
+ *
  * Does NOT create users/{uid} until a phone is linked, so useAuth()
  * keeps the Auth screen mounted during the two-step flow.
  *
- * @param {object} response - From useGoogleAuth response
+ * @param {string|object} idTokenOrResponse - idToken string or legacy response object
  * @returns {{ user, needsPhone: boolean, profile }}
  */
-export async function signInWithGoogle(response) {
-  if (response?.type !== 'success') {
-    throw new Error('Google sign-in was cancelled.');
+export async function signInWithGoogle(idTokenOrResponse) {
+  let idToken;
+  if (typeof idTokenOrResponse === 'string') {
+    idToken = idTokenOrResponse;
+  } else {
+    // Legacy: response object from expo-auth-session
+    if (idTokenOrResponse?.type !== 'success') {
+      throw new Error('Google sign-in was cancelled.');
+    }
+    const tokens = extractGoogleTokens(idTokenOrResponse);
+    idToken = tokens.idToken;
   }
-
-  const { idToken, accessToken } = extractGoogleTokens(response);
   if (!idToken) {
     throw new Error('Google sign-in did not return an ID token — please try again.');
   }
-
-  const credential = GoogleAuthProvider.credential(idToken, accessToken);
+  const credential = GoogleAuthProvider.credential(idToken);
   const userCredential = await signInWithCredential(auth, credential);
   const user = userCredential.user;
-
   const existing = await getUserProfile(user.uid);
   const linkedPhone = existing?.phoneNumber || '';
-
   if (linkedPhone) {
-    // Returning user — refresh presence only
-    await setDoc(doc(db, 'users', user.uid), {
-      lastSeen: serverTimestamp(),
-      isOnline: true,
-    }, { merge: true });
+    await setDoc(doc(db, 'users', user.uid), { lastSeen: serverTimestamp(), isOnline: true }, { merge: true });
     await setAppSignedOut(false);
     registerForPushNotifications(user.uid).catch(() => {});
     return { user, needsPhone: false, profile: buildProfile(user) };
   }
-
   return { user, needsPhone: true, profile: buildProfile(user) };
 }
 
@@ -281,6 +281,15 @@ export function describeAuthError(err) {
   }
   if (haystack.includes('already linked')) {
     return message;
+  }
+  if (code === statusCodes.SIGN_IN_CANCELLED || haystack.includes('sign_in_cancelled')) {
+    return 'Google sign-in was cancelled.';
+  }
+  if (code === statusCodes.IN_PROGRESS) {
+    return 'Sign-in is already in progress — please wait.';
+  }
+  if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+    return 'Google Play Services is not available on this device.';
   }
   return message || 'Something went wrong. Please try again.';
 }

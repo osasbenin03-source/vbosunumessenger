@@ -64,7 +64,8 @@
       "expo-document-picker",
       "expo-location",
       "expo-av",
-      "./plugins/withIncomingCall"
+      "./plugins/withIncomingCall",
+      ["@react-native-google-signin/google-signin", { "iosUrlScheme": "com.obosa.vbosunum" }]
     ],
     "extra": {
       "eas": {
