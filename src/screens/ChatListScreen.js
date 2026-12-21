@@ -1,18 +1,17 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
   TextInput, StatusBar, Keyboard, Image, AppState, Alert, Modal, ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Video } from 'expo-av';
 import { listenChatList, markAsDelivered, getParticipantNames } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
 import { formatDistanceToNow } from 'date-fns';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   collection, query, where, onSnapshot as fsOnSnapshot,
-  doc, updateDoc, serverTimestamp, getDocs, orderBy, limit, Timestamp,
+  doc, updateDoc, serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
@@ -31,77 +30,6 @@ export default function ChatListScreen({ navigation }) {
   // Online status map
   const [onlineMap, setOnlineMap] = useState({});
   const onlineUnsubsRef = useRef({});
-
-  // ── Idle reel preview ─────────────────────────────────────────────────────
-  const idleTimer = useRef(null);
-  const [reelPreview, setReelPreview] = useState(null);  // trending reel data
-  const [showReelCard, setShowReelCard] = useState(false);
-
-  async function fetchTrendingReel() {
-    try {
-      const since = Timestamp.fromDate(new Date(Date.now() - 24 * 60 * 60 * 1000));
-      const q = query(
-        collection(db, 'reels'),
-        where('createdAt', '>=', since),
-        orderBy('createdAt', 'desc'),
-        orderBy('views', 'desc'),
-        limit(1)
-      );
-      const snap = await getDocs(q);
-      if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
-      // Fall back — any reel by views
-      const q2 = query(collection(db, 'reels'), orderBy('views', 'desc'), limit(1));
-      const snap2 = await getDocs(q2);
-      if (!snap2.empty) return { id: snap2.docs[0].id, ...snap2.docs[0].data() };
-    } catch (_) {}
-    return null;
-  }
-
-  async function showReelPreview() {
-    try {
-      const dismissedAt = await AsyncStorage.getItem('reelPreviewDismissedAt');
-      if (dismissedAt) {
-        const elapsed = Date.now() - parseInt(dismissedAt, 10);
-        if (elapsed < 5 * 60 * 1000) return; // within 5 minutes, skip
-      }
-    } catch (_) {}
-    const reel = await fetchTrendingReel();
-    if (!reel) return;
-    setReelPreview(reel);
-    setShowReelCard(true);
-    // Auto-dismiss after 15 seconds
-    setTimeout(() => setShowReelCard(false), 15000);
-  }
-
-  function resetIdleTimer() {
-    clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(showReelPreview, 30000);
-  }
-
-  async function dismissReelCard() {
-    setShowReelCard(false);
-    try {
-      await AsyncStorage.setItem('reelPreviewDismissedAt', String(Date.now()));
-    } catch (_) {}
-  }
-
-  // Check dismissal on mount
-  useEffect(() => {
-    AsyncStorage.getItem('reelPreviewDismissedAt').then(val => {
-      if (val) {
-        const elapsed = Date.now() - parseInt(val, 10);
-        if (elapsed >= 5 * 60 * 1000) {
-          // past the window, start idle detection
-          resetIdleTimer();
-        }
-        // else: within 5 min — don't start timer yet
-      } else {
-        resetIdleTimer();
-      }
-    }).catch(() => resetIdleTimer());
-
-    return () => clearTimeout(idleTimer.current);
-  }, []);
 
   // Pin / archive state
   const [pinnedIds, setPinnedIds] = useState([]);
@@ -427,7 +355,7 @@ export default function ChatListScreen({ navigation }) {
   }
 
   return (
-    <View style={styles.root} onStartShouldSetResponder={() => { resetIdleTimer(); return false; }}>
+    <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#0d1b2a" />
 
       {/* WhatsApp-style header */}
@@ -441,7 +369,6 @@ export default function ChatListScreen({ navigation }) {
             style={styles.headerIconBtn}
             onPress={() => Alert.alert('Menu', '', [
               { text: 'New group', onPress: () => navigation.navigate('Contacts') },
-              { text: '📢 New Broadcast', onPress: () => navigation.navigate('Broadcast') },
               { text: 'Archived chats', onPress: () => setShowArchived(true) },
               { text: 'Settings', onPress: () => navigation.navigate('Settings') },
               { text: 'Cancel', style: 'cancel' },
@@ -511,37 +438,6 @@ export default function ChatListScreen({ navigation }) {
       <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('Contacts')}>
         <Ionicons name="create-outline" size={26} color="#fff" />
       </TouchableOpacity>
-
-      {/* Idle reel preview card */}
-      {showReelCard && reelPreview && (
-        <View style={styles.reelPreviewCard}>
-          <Video
-            source={{ uri: reelPreview.videoUrl }}
-            style={styles.reelPreviewVideo}
-            resizeMode="cover"
-            isLooping
-            shouldPlay
-            isMuted
-          />
-          <View style={styles.reelPreviewInfo}>
-            <Text style={styles.reelPreviewCreator} numberOfLines={1}>
-              {reelPreview.displayName || 'Creator'}
-            </Text>
-            <Text style={styles.reelPreviewCaption} numberOfLines={1}>
-              {reelPreview.caption || ''}
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={styles.reelPreviewWatch}
-            onPress={() => { setShowReelCard(false); navigation.navigate('Reels'); }}
-          >
-            <Text style={styles.reelPreviewWatchText}>▶ Watch</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.reelPreviewClose} onPress={dismissReelCard}>
-            <Text style={styles.reelPreviewCloseText}>✕</Text>
-          </TouchableOpacity>
-        </View>
-      )}
 
       {/* Archived chats modal */}
       <Modal visible={showArchived} animationType="slide" transparent onRequestClose={() => setShowArchived(false)}>
@@ -746,42 +642,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   archiveModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#E8F4F8' },
-
-  // Idle reel preview card
-  reelPreviewCard: {
-    position: 'absolute',
-    bottom: 86,
-    left: 12,
-    right: 12,
-    height: 100,
-    backgroundColor: '#0d1b2a',
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    overflow: 'hidden',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(0,168,107,0.3)',
-  },
-  reelPreviewVideo: { width: 70, height: 100 },
-  reelPreviewInfo: { flex: 1, paddingHorizontal: 10 },
-  reelPreviewCreator: { color: '#E8F4F8', fontSize: 13, fontWeight: '700' },
-  reelPreviewCaption: { color: '#4a7fa5', fontSize: 12, marginTop: 2 },
-  reelPreviewWatch: {
-    backgroundColor: '#00A86B',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    marginRight: 8,
-  },
-  reelPreviewWatchText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  reelPreviewClose: {
-    padding: 8,
-    marginRight: 4,
-  },
-  reelPreviewCloseText: { color: '#4a7fa5', fontSize: 16, fontWeight: '700' },
 });

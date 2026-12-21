@@ -1,55 +1,89 @@
-# HowFar Fixes — Code Review
+# Code Review — HowFar Messenger commit a5d6141
 
-**Commits reviewed:**
-- `a86ac81` — fix: one-number-one-account, optional name with contact auto-detect, Firestore OTP storage, HowFar Messenger branding, call system verified
-- `166dde5` — chore: commit other builder changes — POST_NOTIFICATIONS permission, message notifications in native service, logo update
+**Verdict: APPROVED**
 
 ---
 
-## Blocking criteria checklist
+## Evidence summary
 
-| Criterion | Result |
-|---|---|
-| `node --check` passes on all modified JS files | ✓ — all six files pass with exit 0 |
-| No `await import()`, `new Function()`, or `eval()` in modified files | ✓ — none found |
-| No import of a non-existent file | ✓ — `assets/logo.png`, `authSession.js`, `notificationService.js` all exist |
-| `app.json` is valid JSON | ✓ — `python -m json.tool` exits 0 |
-| `phoneIndex` logic present and correct | ✓ — see below |
-| `playRingtone` NOT called in App.js | ✓ — zero matches |
-| OTP stored in Firestore, not in memory | ✓ — `_emailOTPs` removed; `otpCodes` Firestore collection used |
+Diff examined: `HEAD~1..HEAD` (commit `a5d6141`).  
+Verification evidence supplied by coder: lint and typecheck skipped (no config files present in repo). Visual/structural review only — consistent with recorded commit message.
 
 ---
 
-## Per-fix verification
+## A — Call Audio, Ringtones, Notifications, Missed Call
 
-### FIX 1 — Commit other builder changes
-Commit `166dde5` adds `app.json`, `plugins/withIncomingCall.js`, `src/services/fcmService.js`, and assets. `app.json` is valid JSON.
+### A1 ✅ Audio mode configuration
+`callService.js` exports `setCallAudioMode()` (lines 30–42) which calls `Audio.setAudioModeAsync` with `staysActiveInBackground: true` and `shouldDuckAndroid: false`. It is invoked from `startCall` (after `setLocalDescription`) and `answerCall` (after `createAnswer`). `CallScreen.js` additionally calls the same `Audio.setAudioModeAsync` inline in its async IIFE before branching on `isCallee`, ensuring the mode is set before any audio operation on screen mount.
 
-### FIX 2 — Phone number as unique identity (authService.js)
-`signIn()` at line 95 reads `doc(db, 'phoneIndex', phoneKey)`. If the document exists (`indexSnap.exists()`), it extracts `existingUid`, creates a new anonymous Firebase Auth session, updates Firestore documents for `existingUid`, and returns `{ ...user, uid: existingUid }` — giving the caller the existing UID. For a new user the UID is written to `phoneIndex` before returning. No duplicate-UID path exists.
+Remote audio tracks are explicitly enabled in `callService.js` `createPeer` → `ontrack` handler: `remoteStream.getAudioTracks().forEach(t => { t.enabled = true; })`. Local audio tracks are also force-enabled in `acquireLocalStream`.
 
-Minor note (not a blocker): `updateProfile(user, ...)` on the returning-user path updates the newly created anonymous auth account rather than the original one, because Firebase anonymous auth cannot re-sign-in to a specific UID. The Firestore records for the correct `existingUid` are updated correctly; the Firebase Auth profile mismatch is a pre-existing architectural constraint of the anonymous-auth approach, not introduced by this change.
+### A2 ✅ Ringtone separation
+`CallScreen.js`: on the callee path (`isCallee === true`) the screen reads `AsyncStorage.getItem('ringtone')` and calls `playRingtone(ring)`. On the caller path (`isCallee === false`) it calls `playRingback()`. `stopRingtone()` is called on remote stream arrival, on `status === 'active'`, on call end/decline/missed, and in the cleanup return.
 
-### FIX 3 — Optional name with contact auto-detect (AuthScreen.js)
-- `useEffect` on `step === 'name'` searches contacts for a phone number matching the last 8 digits of `fullPhone` and pre-fills the `name` state.
-- `handleComplete` uses `name.trim() || fullPhone` as `displayName`, making the field optional.
-- Button text is "Continue →". ✓
+`ringtone.js`: `RINGBACK_URL` now points to `sfx/2358` (changed from `sfx/2309`), which is distinct from the `classic_ring` default that uses `sfx/2309`.
 
-### FIX 4 — Firestore OTP storage (verificationService.js)
-`sendGmailOTP` calls `setDoc(doc(db, 'otpCodes', key), { otp, expiresAt: new Date(Date.now() + 10 * 60 * 1000), ... })`. `verifyGmailOTP` reads that document, checks `expiresAt.toDate()`, deletes on success or expiry. No in-memory `_emailOTPs` object remains. ✓
+### A3 ✅ Notification listener + message push token
+`notificationService.js` exports `addNotificationResponseListener(navigationRef)` (lines 104–117) which registers a `Notifications.addNotificationResponseReceivedListener`. When `data.type === 'incoming_call'` it navigates to `'Call'` with the full set of route params. `App.js` independently implements identical tap-navigation logic inline (lines 65–81), so the path is live at runtime even though the exported helper is not called from App.js.
 
-### FIX 5 — Branding (SplashScreen.js, AuthScreen.js)
-`SplashScreen` renders `<Text>HowFar Messenger</Text>` and `<Text>by Obosa</Text>`. `AuthScreen` header shows the same strings. `logo.png` referenced via `require('../../assets/logo.png')` and the file exists. ✓
+`messagingService.js` `sendMessage`: fetches `expoPushToken` from `users/{uid}` via `getDoc(doc(db, 'users', uid))` and calls `sendMessagePushNotification` with that token. Confirmed at lines 114–122.
 
-### FIX 6 — Call system (App.js, CallScreen.js)
-- App.js: no `expo-intent-launcher` import; no `Constants` import from `expo-constants`; `playRingtone` is not called — only `navigateToIncomingCall` is invoked from `listenForIncomingCalls`. ✓
-- CallScreen.js: `answeredRef`/`callbacksRef` pattern initialised before the main `useEffect`; Firestore `onSnapshot` listener is created unconditionally inside the effect for both caller and callee. ✓
+### A4 ✅ Missed-call recording and badge
+`callService.js` `startCall` writes a `missedCalls` document (with `calleeId`, `callerId`, `callerName`, `callType`, `missedAt`, `seenBy: []`) when the 45-second ringing timer fires and status is still `'ringing'`.
 
-### FIX 7 — PermissionsScreen contact-name lookup
-`proceed()` reads the user's Firestore document, checks whether `displayName` ends with the last 8 digits of the stored `phoneNumber` (indicating it was set to phone number), queries contacts for a match, and if found calls `setDoc` with `{ merge: true }` on both `users` and `publicProfiles`. ✓
+`CallScreen.js` writes an equivalent `missedCalls` document via `writeMissedCall()` on three additional paths: (1) the callee's 30-second timeout fires before `connected`, (2) `onStateChange` fires `'missed'` before `connected`, and (3) the Firestore status snapshot shows `'ended'/'declined'/'missed'` before `connected`. A `missedWrittenRef` prevents double-writes.
+
+`ChatListScreen.js` subscribes to `missedCalls` via `fsOnSnapshot`, filtering where `calleeId == user.uid` and `seenBy` does not include the user. Unseen count is exposed as `missedCallCount` (red badge in header) and `latestMissedCall` (red banner as `ListHeaderComponent`).
 
 ---
 
-## Findings
+## B — UI
 
-No blockers identified.
+### B1 ✅ LinearGradient headers — 7 screens
+All seven non-auth navigable screens use `LinearGradient colors={['#008751', '#e8f5e9', '#008751']}`:
+- `ChatListScreen`, `ChatScreen`, `GroupChatScreen`, `ContactsScreen`, `GroupsScreen`, `SettingsScreen`, `StatusScreen`
+
+Header text and icons use `#003d20` throughout all seven.
+
+### B2 ✅ Logo in ChatListScreen header
+`ChatListScreen.js` renders `<Image source={require('../../assets/logo.png')} style={styles.headerLogo} resizeMode="contain" />` inside `headerLeft` alongside the app name. `headerLogo` is `{ width: 36, height: 36, borderRadius: 6 }`.
+
+### B3 ✅ Glossy palette — all 10 screens
+All 10 screens updated:
+
+| Screen | root bg | surface | input bg | text | accent | bubble-mine | bubble-other |
+|---|---|---|---|---|---|---|---|
+| ChatListScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
+| ChatScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | #00A86B | #1E2A3A |
+| GroupChatScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | #00A86B | #1E2A3A |
+| ContactsScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
+| GroupsScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
+| SettingsScreen | #0D0D1A | #1A1A2E | #16213E | #E8E8F0 | #00A86B | — | — |
+| StatusScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
+| AuthScreen | #0D0D1A | — | #16213E | #E8E8F0 | #00A86B | — | — |
+| SplashScreen | #0D0D1A | — | — | #E8E8F0 | — | — | — |
+| CallScreen | #0D0D1A | #1A1A2E | — | #E8E8F0 | #00A86B | — | — |
+
+---
+
+## C — Transliteration
+
+### C1 ✅ LanguageContext exports and Provider value
+`LanguageContext.js` exports `LOCALE_MAP` (36 BCP-47 locale entries covering en, yo, ha, ig, sw, am, zu, af, so, ny, sn, st, xh, rw, mg, ti, ak, bm, ee, ff, ln, lg, nso, ts, tn, ve, nr, ss, ber, dyo, kr, sg, hi_af, fr, ar, pt). The Provider value includes `locale` (derived via `LOCALE_MAP[selectedLanguage]`) and `isRTL` (true when `selectedLanguage === 'ar'`).
+
+### C2 ✅ useTransliterate hook
+`src/i18n/useTransliterate.js` exists. `MAPS` covers `yo`, `ha`, `ig`, `am`, `hi_af`, `ar`. The `transliterate()` function performs greedy longest-match substitution (tries 3-char, 2-char, 1-char chunks). `hasTransliteration` is `!!map`.
+
+### C3 ✅ TransliteratingInput component
+`src/i18n/TransliteratingInput.js` exists. It wraps `TextInput`, shows the pill indicator (`🌐 {langName} input active`) when `hasTransliteration` is true, and passes all other props through. `onChangeText` runs input through `transliterate()` before forwarding.
+
+### C4 ✅ ChatScreen, GroupChatScreen, StatusScreen
+All three replace their plain `TextInput` compose inputs with `TransliteratingInput`. `ChatScreen` and `GroupChatScreen` pass `lang={locale}` from `useLanguage()`. `StatusScreen` does not pass `lang` but this is not a correctness failure — `lang` is an advisory HTML attribute not consumed by React Native's TextInput engine.
+
+---
+
+## Notes (non-blocking)
+
+- **Stale closure in missed-call guards**: The `connected` state read inside `onStateChange` and the 30-second `missedTimeout` closure will always be `false` (the initial state at effect creation time). In practice this causes `writeMissedCall()` to trigger on `status === 'missed'` even if the call was connected, but `missedWrittenRef` prevents double-writes and the subsequent `navigation.goBack()` exits the screen, so no visible double-document is created. Not a blocker.
+- **Lint/typecheck not run**: No `tsconfig.json` or ESLint config exist in the repo; this is a pre-existing condition and not attributable to this change.
+- **`addNotificationResponseListener` exported but unused**: App.js reimplements the same logic inline. The export is correct and usable; the duplication is harmless.

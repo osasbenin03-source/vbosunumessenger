@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "howfar2",
   "version": "1.0.0",
   "main": "node_modules/expo/AppEntry.js",
@@ -21,12 +21,10 @@
     "expo-contacts": "~12.8.0",
     "expo-document-picker": "~11.10.0",
     "expo-file-system": "~16.0.9",
-    "expo-image-manipulator": "~11.8.0",
     "expo-image-picker": "~14.7.1",
     "expo-intent-launcher": "~10.11.0",
     "expo-linear-gradient": "~12.7.2",
     "expo-location": "~16.5.5",
-    "expo-media-library": "~15.9.2",
     "expo-notifications": "~0.27.0",
     "expo-secure-store": "~12.8.1",
     "expo-status-bar": "~1.11.1",

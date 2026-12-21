@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -17,13 +16,6 @@ import SettingsScreen from '../screens/SettingsScreen';
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupChatScreen from '../screens/GroupChatScreen';
 import CallHistoryScreen from '../screens/CallHistoryScreen';
-import SpreadsheetScreen from '../screens/SpreadsheetScreen';
-import MediaEditorScreen from '../screens/MediaEditorScreen';
-import PermissionsScreen from '../screens/PermissionsScreen';
-import BroadcastScreen from '../screens/BroadcastScreen';
-import ChannelsScreen from '../screens/ChannelsScreen';
-import ReelsScreen from '../screens/ReelsScreen';
-import UploadReelScreen from '../screens/UploadReelScreen';
 import { listenChatList } from '../services/messagingService';
 
 const Stack = createStackNavigator();
@@ -83,10 +75,6 @@ function MainTabs({ user }) {
             const icon = focused ? 'radio-button-on' : 'radio-button-off';
             return <Ionicons name={icon} size={size} color={color} />;
           }
-          if (route.name === 'Reels') {
-            const icon = focused ? 'film' : 'film-outline';
-            return <Ionicons name={icon} size={size} color={color} />;
-          }
           if (route.name === 'Groups') {
             const icon = focused ? 'people' : 'people-outline';
             return <Ionicons name={icon} size={size} color={color} />;
@@ -99,17 +87,11 @@ function MainTabs({ user }) {
             const icon = focused ? 'call' : 'call-outline';
             return <Ionicons name={icon} size={size} color={color} />;
           }
-          if (route.name === 'Channels') {
-            const icon = focused ? 'megaphone' : 'megaphone-outline';
-            return <Ionicons name={icon} size={size} color={color} />;
-          }
         },
       })}
     >
       <Tab.Screen name="Chats" component={ChatListScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
-      <Tab.Screen name="Reels" component={ReelsScreen} />
-      <Tab.Screen name="Channels" component={ChannelsScreen} />
       <Tab.Screen name="Calls" component={CallHistoryScreen} />
       <Tab.Screen name="Groups" component={GroupsStack} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
@@ -126,40 +108,20 @@ function MainStack({ user }) {
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="Call" component={CallScreen} />
       <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
-      <Stack.Screen name="Spreadsheet" component={SpreadsheetScreen} />
-      <Stack.Screen name="MediaEditor" component={MediaEditorScreen} />
-      <Stack.Screen name="Broadcast" component={BroadcastScreen} />
-      <Stack.Screen name="UploadReel" component={UploadReelScreen} />
     </Stack.Navigator>
   );
 }
 
 export default function AppNavigator({ navigationRef }) {
   const { user, loading } = useAuth();
-  const [permsDone, setPermsDone] = React.useState(null);
-
-  React.useEffect(() => {
-    if (user) {
-      AsyncStorage.getItem('permissionsRequested')
-        .then(v => setPermsDone(!!v))
-        .catch(() => setPermsDone(true));
-    }
-  }, [user]);
 
   if (loading) return <SplashScreen />;
-  if (user && permsDone === null) return <SplashScreen />;
 
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {user ? (
-          permsDone ? (
-            <Stack.Screen name="App">{() => <MainStack user={user} />}</Stack.Screen>
-          ) : (
-            <Stack.Screen name="Permissions">
-              {() => <PermissionsScreen navigation={{ replace: (screen) => { setPermsDone(true); } }} />}
-            </Stack.Screen>
-          )
+          <Stack.Screen name="App">{() => <MainStack user={user} />}</Stack.Screen>
         ) : (
           <Stack.Screen name="Auth" component={AuthScreen} />
         )}
