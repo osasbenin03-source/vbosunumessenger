@@ -234,6 +234,8 @@ export default function AuthScreen() {
     setFullPhone(fp);
 
     let firebaseError = null;
+    let telegramError = null;
+    let akidError = null;
 
     // PRIMARY: Firebase Phone Auth (real SMS, 10/day free, no card)
     try {
@@ -244,28 +246,29 @@ export default function AuthScreen() {
       firebaseError = err.message;
     }
 
-    // All methods failed ΓÇö show helpful error with bypass option
+    // FALLBACK 1: Telegram Gateway
+    try {
+      await tryTelegramGateway(fp);
+      setLoading(false);
+      return;
+    } catch (err) {
+      telegramError = err.message;
+    }
+
+    // FALLBACK 2: AkidOTP WhatsApp/Telegram reverse
+    try {
+      await tryAkidOTP(fp);
+      setLoading(false);
+      return;
+    } catch (err) {
+      akidError = err.message;
+    }
+
+    // All failed ΓÇö show email/TOTP with honest error message
+    setVerifyMethod('email_totp_choice');
+    setVerifyState({ firebaseError, telegramError, akidError });
+    setStep('verify');
     setLoading(false);
-
-    const isRegionError = firebaseError?.includes('region') || firebaseError?.includes('OPERATION_NOT_ALLOWED');
-
-    Alert.alert(
-      isRegionError ? 'SMS Not Available' : 'Verification Failed',
-      isRegionError
-        ? 'SMS verification is not yet enabled for your region.\n\nYou can still sign in without SMS verification for now.'
-        : `Could not verify: ${firebaseError}`,
-      [
-        {
-          text: 'Sign in without SMS',
-          onPress: () => {
-            // Bypass to name step ΓÇö use anonymous auth
-            setVerifyMethod('bypass');
-            setStep('name');
-          },
-        },
-        { text: 'Try again', style: 'cancel' },
-      ]
-    );
   }
 
   // ΓöÇΓöÇ Verify ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
