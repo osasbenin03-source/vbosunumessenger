@@ -1,8 +1,7 @@
-{
+﻿{
   "expo": {
     "name": "HowFar Messenger",
     "slug": "howfar-messenger",
-    "scheme": "com.obosa.vbosunum",
     "version": "1.0.0",
     "runtimeVersion": "1.0.0",
     "orientation": "portrait",
@@ -13,15 +12,10 @@
       "resizeMode": "contain",
       "backgroundColor": "#008751"
     },
-    "assetBundlePatterns": [
-      "**/*"
-    ],
+    "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.obosa.vbosunum",
-      "infoPlist": {
-        "NSContactsUsageDescription": "Allow $(PRODUCT_NAME) to access your contacts"
-      }
+      "bundleIdentifier": "com.obosa.vbosunum"
     },
     "android": {
       "adaptiveIcon": {
@@ -64,12 +58,11 @@
       "expo-document-picker",
       "expo-location",
       "expo-av",
-      "./plugins/withIncomingCall",
-      ["@react-native-google-signin/google-signin", { "iosUrlScheme": "com.obosa.vbosunum" }]
+      "./plugins/withIncomingCall"
     ],
     "extra": {
       "eas": {
-        "projectId": "f4e27aea-7f49-4e35-845d-9689e8da3b3e"
+        "projectId": "howfar-messenger"
       },
       "FIREBASE_API_KEY": "AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE",
       "FIREBASE_AUTH_DOMAIN": "ja-messenger-a4d4b.firebaseapp.com",
@@ -80,7 +73,6 @@
       "SUPABASE_ANON_KEY": "sb_publishable_xIfu2Udz2lhalstVc9a5BA_Qp72gP69",
       "METERED_DOMAIN": "9jamessenger.metered.live",
       "METERED_SECRET": "vsl842MrogMnE-JPF1jQsluy6WaZtioEG6sAyTvC5yMYiPaP"
-    },
-    "owner": "osasbenin"
+    }
   }
 }
