@@ -129,9 +129,9 @@ async function getAccessToken() {
  * @param {string} title
  * @param {string} body
  * @param {object} data      - Custom data payload (all values must be strings)
- * @param {'calls'|'default'} channelId
+ * @param {'calls'|'messages'} channelId
  */
-export async function sendFCMV1Notification(fcmToken, title, body, data = {}, channelId = 'default') {
+export async function sendFCMV1Notification(fcmToken, title, body, data = {}, channelId = 'messages_v2') {
   if (!fcmToken || fcmToken.startsWith('ExponentPushToken')) return false;
 
   try {

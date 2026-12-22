@@ -68,7 +68,7 @@ export async function registerForPushNotifications(uid) {
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         bypassDnd: true,
       });
-      await Notifications.setNotificationChannelAsync('default', {
+      await Notifications.setNotificationChannelAsync('messages_v2', {
         name: 'Messages',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 100, 100, 100],
@@ -157,7 +157,7 @@ export async function sendMessagePushNotification(fcmToken, senderName, messageT
     ...data,
     type: 'message',
     categoryIdentifier: 'message',
-  }, 'default');
+  }, 'messages_v2');
 
   if (!sent) {
     // Fallback: schedule local notification (only works if app is in background, not killed)
