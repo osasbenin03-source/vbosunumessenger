@@ -126,10 +126,10 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       ).apply {
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 500, 500, 500)
-        // DND bypass + public lockscreen visibility: without these the
-        // full-screen intent can be suppressed (silent mode / lock screen)
-        // and the device never wakes for the call.
-        setBypassDnd(true)
+        // DND bypass requires API 28+; guard to avoid NoSuchMethodError on Android 8.0/8.1
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          setBypassDnd(true)
+        }
         setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         // Call-signalling usage on the channel sound (and on the builder's
         // pre-O sound below) as prescribed for call-category notifications.
