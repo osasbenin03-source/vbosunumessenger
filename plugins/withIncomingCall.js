@@ -126,10 +126,17 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       ).apply {
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 500, 500, 500)
+        // DND bypass + public lockscreen visibility: without these the
+        // full-screen intent can be suppressed (silent mode / lock screen)
+        // and the device never wakes for the call.
+        setBypassDnd(true)
+        setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        // Call-signalling usage on the channel sound (and on the builder's
+        // pre-O sound below) as prescribed for call-category notifications.
         setSound(
           RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
           AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING).build()
         )
       }
       notificationManager.createNotificationChannel(channel)
@@ -144,9 +151,26 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setContentIntent(fullScreenIntent)
       .setFullScreenIntent(fullScreenIntent, true)
+      .setOngoing(true)
       .setAutoCancel(true)
-      .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+      // Explicit insistent vibration pattern replaces the single-shot
+      // DEFAULT_VIBRATE so the device keeps pulsing until answered.
+      .setVibrate(longArrayOf(0, 500, 500, 500))
+      // Pre-O sound path with call-signalling attributes; on O+ the channel
+      // sound set above governs.
+      .setSound(
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
+          .build()
+      )
+      // Hard stop matching the 45s missed-call timer, so an unanswered
+      // insistent notification can never ring forever.
+      .setTimeoutAfter(45000L)
       .build()
+    // FLAG_INSISTENT loops the ringtone/vibration until the notification is
+    // cancelled — the notification path keeps ringing like a real call.
+    notification.flags = notification.flags or android.app.Notification.FLAG_INSISTENT
     notificationManager.notify(callId.hashCode(), notification)
   }
 }
@@ -161,6 +185,7 @@ function screenUnlockActivitySource(packageName) {
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -198,10 +223,25 @@ class ScreenUnlockActivity : Activity() {
 
   private fun forward() {
     val data = intent?.data
+    // The app is taking over alerting now (in-app ringtone / call UI), so the
+    // ongoing insistent fallback notification must stop looping the device
+    // ringtone over live call audio. It was posted with the callId's hashCode
+    // as its notification id, so cancel that same id here.
+    val callId = data?.getQueryParameter("callId")
+    if (callId != null) {
+      try {
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.cancel(callId.hashCode())
+      } catch (e: Exception) { /* best effort — timeoutAfter still bounds it */ }
+    }
     val mainIntent = Intent(this, MainActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       if (data != null) setData(data)
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      // REORDER_TO_FRONT brings an already-running MainActivity forward
+      // (keeps its navigation state) instead of recreating it.
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
     }
     startActivity(mainIntent)
     finish()
@@ -309,7 +349,11 @@ class HowFarConnection(
     val intent = Intent(context, ScreenUnlockActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       setData(uri)
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      // REORDER_TO_FRONT mirrors ScreenUnlockActivity.forward(): bring a
+      // running MainActivity forward instead of recreating it.
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
     }
     context.startActivity(intent)
   }

@@ -6,10 +6,22 @@ import { Camera } from 'expo-camera';
 import * as Notifications from 'expo-notifications';
 import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../services/callService';
 import { useAuth } from '../hooks/useAuth';
-import { doc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { playRingback, playRingtone, stopRingtone } from '../services/ringtone';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Cached copy of the stored ringtone selection, refreshed from AsyncStorage
+// at module load and after every read below. It lets the callee's eager first
+// ring honour a stored 'Silent' choice synchronously: without it a silent
+// user would hear the bundled default ring until the async swap stops it.
+let cachedRingtone;
+try {
+  AsyncStorage.getItem('ringtone')
+    .then(value => { cachedRingtone = value; })
+    .catch(() => {});
+} catch (_) {}
+
 
 let RTCView = null;
 try {
@@ -175,9 +187,27 @@ export default function CallScreen({ navigation, route }) {
     let cancelled = false;
     let missedTimer = null;
 
-    // Callee: ring IMMEDIATELY — before any permission request or audio setup —
-    // and arm the auto-miss timer synchronously so it cannot be delayed.
+    // Callee: ring IMMEDIATELY — playRingtone is the very first action of
+    // the callee branch, before any AsyncStorage/Firestore read, permission
+    // request or audio setup, so a slow connection can never delay the ring.
+    // The ring starts with the cached saved selection when one is already
+    // known (module-load cache), falling back to the bundled default tone;
+    // a cached 'Silent' selection skips the eager ring entirely so silent
+    // users hear nothing instead of a short default blip. A fresh
+    // AsyncStorage read then swaps in the current selection if it differs.
+    // The auto-miss timer is armed synchronously right behind it.
+    let eagerTone = 'classic_ring';
     if (isCallee) {
+      // Use the cached selection for the eager ring only when it resolves
+      // synchronously ('silent', builtin keys, https URLs). A `usertone:`
+      // reference needs a Firestore read before it can sound, so those users
+      // still get the instant bundled ring and the async swap afterwards.
+      if (cachedRingtone && !cachedRingtone.startsWith('usertone:')) {
+        eagerTone = cachedRingtone;
+      }
+      if (eagerTone !== 'silent') {
+        playRingtone(eagerTone).catch(() => {});
+      }
       missedTimer = setTimeout(() => {
         if (!cancelled && !answeredRef.current) {
           writeMissedCall();
@@ -188,9 +218,26 @@ export default function CallScreen({ navigation, route }) {
       (async () => {
         // playRingtone routes itself through the speaker; answerCall switches to
         // the earpiece once the user accepts, so no blocking setup is needed here.
-        let ring = 'classic_ring';
-        try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
-        if (!cancelled) playRingtone(ring).catch(() => {});
+        let ring = null;
+        try { ring = await AsyncStorage.getItem('ringtone'); } catch (_) {}
+        cachedRingtone = ring;
+        if (!cancelled && !answeredRef.current && ring && ring !== eagerTone) {
+          playRingtone(ring).catch(() => {});
+        }
+        // Status guard, fetched in parallel with the ringing: if the call
+        // already left 'ringing' (ended/declined/missed/answered elsewhere)
+        // before this screen mounted, stop ringing immediately instead of
+        // ringing for a call that is already over. The Firestore listener
+        // below handles the missed-call record and cleanup.
+        try {
+          const snap = await getDoc(doc(db, 'calls', callId));
+          const status = snap.exists() ? snap.data()?.status : null;
+          if (!cancelled && !answeredRef.current && status && status !== 'ringing') {
+            stopRingtone();
+            clearTimeout(missedTimer);
+            navigation.goBack();
+          }
+        } catch (_) {}
       })();
     }
 

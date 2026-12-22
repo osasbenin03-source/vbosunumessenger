@@ -160,7 +160,13 @@ export async function sendFCMV1Notification(fcmToken, title, body, data = {}, ch
         android: {
           priority: 'HIGH',
           ...(isCall
-            ? { direct_boot_ok: true }
+            ? {
+                // ttl 0: if the device is unreachable the push is discarded
+                // immediately instead of being delivered late and ringing
+                // for a call that already ended.
+                ttl: '0s',
+                direct_boot_ok: true,
+              }
             : {
                 notification: {
                   channel_id: channelId,
