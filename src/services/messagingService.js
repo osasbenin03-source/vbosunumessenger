@@ -4,7 +4,7 @@ import {
   serverTimestamp, updateDoc, writeBatch, setDoc, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { sendPushNotification, sendMessagePushNotification } from './notificationService';
+import { sendMessagePushNotification } from './notificationService';
 
 export async function createGroup(name, memberUids, creatorUid) {
   const participants = [creatorUid, ...memberUids.filter(u => u !== creatorUid)];
