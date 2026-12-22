@@ -1,4 +1,4 @@
-{
+﻿{
   "expo": {
     "name": "HowFar Messenger",
     "slug": "howfar-messenger",
@@ -52,12 +52,7 @@
           "androidCollapsedTitle": "HowFar Messenger"
         }
       ],
-      [
-        "expo-contacts",
-        {
-          "contactsPermission": "Allow HowFar Messenger to access your contacts to match saved names with people on HowFar."
-        }
-      ],
+      "expo-contacts",
       "expo-camera",
       "expo-image-picker",
       "expo-document-picker",
@@ -67,7 +62,7 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "howfar-messenger"
+        "projectId": "f4e27aea-7f49-4e35-845d-9689e8da3b3e"
       },
       "FIREBASE_API_KEY": "AIzaSyASfdIsY19ZYkwpNWxHA1n-ohhqLnIg3yE",
       "FIREBASE_AUTH_DOMAIN": "ja-messenger-a4d4b.firebaseapp.com",

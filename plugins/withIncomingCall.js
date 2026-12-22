@@ -1,4 +1,4 @@
-const fs = require('fs');
+﻿const fs = require('fs');
 const path = require('path');
 const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins');
 
@@ -10,7 +10,7 @@ function ensurePermission(manifest, name) {
   manifest['uses-permission'] = permissions;
 }
 
-// ── IncomingCallMessagingService.kt ──────────────────────────────────────
+// ΓöÇΓöÇ IncomingCallMessagingService.kt ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function incomingCallServiceSource(packageName) {
   return `package ${packageName}
 
@@ -62,8 +62,6 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
     callId: String, callerName: String, callerId: String, calleeId: String,
     callType: String, groupId: String, participants: String, scheme: String
   ): Boolean {
-    // Self-managed Telecom calls require API 26+ (Android 8.0)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
     return try {
       val telecomManager = getSystemService(TELECOM_SERVICE) as TelecomManager
       val handle = PhoneAccountHandle(
@@ -128,17 +126,10 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       ).apply {
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 500, 500, 500)
-        // DND bypass requires API 28+; guard to avoid NoSuchMethodError on Android 8.0/8.1
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-          setBypassDnd(true)
-        }
-        setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        // Call-signalling usage on the channel sound (and on the builder's
-        // pre-O sound below) as prescribed for call-category notifications.
         setSound(
           RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
           AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING).build()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
         )
       }
       notificationManager.createNotificationChannel(channel)
@@ -153,36 +144,23 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setContentIntent(fullScreenIntent)
       .setFullScreenIntent(fullScreenIntent, true)
-      .setOngoing(true)
       .setAutoCancel(true)
-      // Explicit insistent vibration pattern replaces the single-shot
-      // DEFAULT_VIBRATE so the device keeps pulsing until answered.
-      .setVibrate(longArrayOf(0, 500, 500, 500))
-      // Pre-O sound path: just the URI, no AudioAttributes (Builder.setSound
-      // only accepts Uri; AudioAttributes overload is NotificationChannel only).
-      .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-      // Hard stop matching the 45s missed-call timer, so an unanswered
-      // insistent notification can never ring forever.
-      .setTimeoutAfter(45000L)
+      .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
       .build()
-    // FLAG_INSISTENT loops the ringtone/vibration until the notification is
-    // cancelled — the notification path keeps ringing like a real call.
-    notification.flags = notification.flags or android.app.Notification.FLAG_INSISTENT
     notificationManager.notify(callId.hashCode(), notification)
   }
 }
 `;
 }
 
-// ── ScreenUnlockActivity.kt ───────────────────────────────────────────────
-// Transparent activity — turns screen on, dismisses swipe-lock, then
+// ΓöÇΓöÇ ScreenUnlockActivity.kt ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+// Transparent activity ΓÇö turns screen on, dismisses swipe-lock, then
 // forwards to MainActivity. Same pattern WhatsApp uses.
 function screenUnlockActivitySource(packageName) {
   return `package ${packageName}
 
 import android.app.Activity
 import android.app.KeyguardManager
-import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -196,17 +174,15 @@ class ScreenUnlockActivity : Activity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
+    } else {
+      @Suppress("DEPRECATION")
+      window.addFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+      )
     }
-    // Window flags work on all API levels and are required when the activity
-    // has no content view (no layout commit). Add them unconditionally so the
-    // screen reliably wakes on every Android version and OEM skin.
-    @Suppress("DEPRECATION")
-    window.addFlags(
-      WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-      WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-      WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-      WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-    )
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
@@ -222,25 +198,10 @@ class ScreenUnlockActivity : Activity() {
 
   private fun forward() {
     val data = intent?.data
-    // The app is taking over alerting now (in-app ringtone / call UI), so the
-    // ongoing insistent fallback notification must stop looping the device
-    // ringtone over live call audio. It was posted with the callId's hashCode
-    // as its notification id, so cancel that same id here.
-    val callId = data?.getQueryParameter("callId")
-    if (callId != null) {
-      try {
-        val notificationManager = getSystemService(NotificationManager::class.java)
-        notificationManager.cancel(callId.hashCode())
-      } catch (e: Exception) { /* best effort — timeoutAfter still bounds it */ }
-    }
     val mainIntent = Intent(this, MainActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       if (data != null) setData(data)
-      // REORDER_TO_FRONT brings an already-running MainActivity forward
-      // (keeps its navigation state) instead of recreating it.
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     startActivity(mainIntent)
     finish()
@@ -249,7 +210,7 @@ class ScreenUnlockActivity : Activity() {
 `;
 }
 
-// ── HowFarConnectionService.kt ───────────────────────────────────────────
+// ΓöÇΓöÇ HowFarConnectionService.kt ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function connectionServiceSource(packageName) {
   return `package ${packageName}
 
@@ -275,7 +236,7 @@ class HowFarConnectionService : ConnectionService() {
   override fun onCreateIncomingConnectionFailed(
     connectionManagerPhoneAccount: PhoneAccountHandle?,
     request: ConnectionRequest?
-  ) { /* Telecom rejected — FCM service falls back to notification */ }
+  ) { /* Telecom rejected ΓÇö FCM service falls back to notification */ }
 
   override fun onCreateOutgoingConnection(
     connectionManagerPhoneAccount: PhoneAccountHandle?,
@@ -291,7 +252,7 @@ class HowFarConnectionService : ConnectionService() {
 `;
 }
 
-// ── HowFarConnection.kt ───────────────────────────────────────────────────
+// ΓöÇΓöÇ HowFarConnection.kt ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function connectionSource(packageName) {
   return `package ${packageName}
 
@@ -348,11 +309,7 @@ class HowFarConnection(
     val intent = Intent(context, ScreenUnlockActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       setData(uri)
-      // REORDER_TO_FRONT mirrors ScreenUnlockActivity.forward(): bring a
-      // running MainActivity forward instead of recreating it.
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     context.startActivity(intent)
   }
@@ -360,7 +317,7 @@ class HowFarConnection(
 `;
 }
 
-// ─────────────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 module.exports = function withIncomingCall(config) {
 
   config = withAndroidManifest(config, modConfig => {
@@ -374,7 +331,7 @@ module.exports = function withIncomingCall(config) {
 
     const application = manifest.application?.[0];
 
-    // MainActivity — wake screen on incoming deep link
+    // MainActivity ΓÇö wake screen on incoming deep link
     const mainActivity = application?.activity?.find(
       a => a?.$?.['android:name'] === '.MainActivity'
     );
@@ -402,7 +359,7 @@ module.exports = function withIncomingCall(config) {
       mainActivity['intent-filter'] = intentFilters;
     }
 
-    // ScreenUnlockActivity — transparent, dismisses lock, forwards to main
+    // ScreenUnlockActivity ΓÇö transparent, dismisses lock, forwards to main
     const activities = application?.activity || [];
     if (!activities.some(a => a?.$?.['android:name'] === '.ScreenUnlockActivity')) {
       activities.push({
@@ -419,7 +376,7 @@ module.exports = function withIncomingCall(config) {
 
     const services = application?.service || [];
 
-    // Remove Expo's FCM service — ours handles it
+    // Remove Expo's FCM service ΓÇö ours handles it
     const expoIdx = services.findIndex(s =>
       s?.$?.['android:name'] ===
       'expo.modules.notifications.service.ExpoFirebaseMessagingService'

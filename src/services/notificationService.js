@@ -1,6 +1,6 @@
-/**
+﻿/**
  * Notification service using FCM V1 directly.
- * No Expo push relay — sends straight to Google FCM.
+ * No Expo push relay ΓÇö sends straight to Google FCM.
  * Works when app is completely killed on Android.
  */
 
@@ -10,16 +10,12 @@ import { Platform } from 'react-native';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { sendFCMV1Notification } from './fcmService';
-import { SYSTEM_DEFAULT, playToneOnce } from './ringtone';
 
-// Show notifications when app is in foreground. The OS/channel default sound is
-// only requested for the device-default tier: when a custom tone (or 'silent')
-// is selected, the received-notification listener plays the user's tone, so the
-// handler must stay silent to avoid both sounds overlapping.
+// Show notifications when app is in foreground
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
-    shouldPlaySound: await shouldPlayDefaultNotificationSound(),
+    shouldPlaySound: true,
     shouldSetBadge: true,
   }),
 });
@@ -68,7 +64,7 @@ export async function registerForPushNotifications(uid) {
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         bypassDnd: true,
       });
-      await Notifications.setNotificationChannelAsync('messages_v2', {
+      await Notifications.setNotificationChannelAsync('default', {
         name: 'Messages',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 100, 100, 100],
@@ -82,7 +78,7 @@ export async function registerForPushNotifications(uid) {
 
     await registerNotificationCategories();
 
-    // Get native FCM device token — this is what FCM V1 uses directly
+    // Get native FCM device token ΓÇö this is what FCM V1 uses directly
     let fcmToken = null;
     try {
       const native = await Notifications.getDevicePushTokenAsync();
@@ -99,44 +95,6 @@ export async function registerForPushNotifications(uid) {
     console.warn('[notifications] register error:', err?.message);
     return null;
   }
-}
-
-/**
- * The stored message notification tone, with the legacy `notificationTone` key
- * (written by the old in-Settings picker) honoured as a fallback so a choice a
- * legacy user sees in Settings is also the tone that plays.
- */
-async function storedNotificationTone() {
-  try {
-    const tone = await AsyncStorage.getItem('notification_tone');
-    if (tone) return tone;
-    return await AsyncStorage.getItem('notificationTone'); // legacy key
-  } catch (_) {
-    return null;
-  }
-}
-
-// True when the OS/expo-notifications default sound should be the one that
-// plays for a foreground message notification.
-async function shouldPlayDefaultNotificationSound() {
-  const tone = await storedNotificationTone();
-  return !tone || tone === SYSTEM_DEFAULT;
-}
-
-/**
- * Play the user's selected message notification tone.
- *
- * The stored `notification_tone` value can be:
- *   - SYSTEM_DEFAULT ('__system_default__') or unset → do nothing extra and let
- *     expo-notifications/the OS play its default notification sound
- *   - a built-in tone key, a user-uploaded tone reference (`usertone:<docId>`)
- *     or a tone URL (https://...) → play it once through ringtone.js / expo-av
- *   - 'silent' → nothing plays
- */
-export async function playNotificationTone() {
-  const tone = await storedNotificationTone();
-  if (!tone || tone === SYSTEM_DEFAULT) return; // device default tier
-  await playToneOnce(tone);
 }
 
 /**
@@ -157,20 +115,15 @@ export async function sendMessagePushNotification(fcmToken, senderName, messageT
     ...data,
     type: 'message',
     categoryIdentifier: 'message',
-  }, 'messages_v2');
+  }, 'default');
 
   if (!sent) {
     // Fallback: schedule local notification (only works if app is in background, not killed)
     try {
-      const content = { title, body, data: { ...data, type: 'message' } };
-      if (await shouldPlayDefaultNotificationSound()) {
-        content.sound = 'default';
-      } else {
-        // A custom (or silent) tone is selected — play it instead of the
-        // OS default so the two never overlap.
-        playNotificationTone().catch(() => {});
-      }
-      await Notifications.scheduleNotificationAsync({ content, trigger: null });
+      await Notifications.scheduleNotificationAsync({
+        content: { title, body, data: { ...data, type: 'message' }, sound: 'default' },
+        trigger: null,
+      });
     } catch (_) {}
   }
 }
@@ -194,7 +147,7 @@ export async function sendCallPushNotification(fcmToken, title, body, data = {})
 }
 
 /**
- * Listen for notification taps — navigate to call/chat screen.
+ * Listen for notification taps ΓÇö navigate to call/chat screen.
  */
 export function addNotificationResponseListener(navigationRef) {
   return Notifications.addNotificationResponseReceivedListener(response => {
@@ -231,13 +184,7 @@ export function addNotificationResponseListener(navigationRef) {
 }
 
 export function addNotificationReceivedListener() {
-  return Notifications.addNotificationReceivedListener(notification => {
-    // Foreground: setNotificationHandler above already shows the alert.
-    // Message notifications additionally play the user's selected tone —
-    // the OS default sound covers the device-default tier.
-    const type = notification?.request?.content?.data?.type;
-    if (type === 'message') {
-      playNotificationTone().catch(() => {});
-    }
+  return Notifications.addNotificationReceivedListener(() => {
+    // Foreground: setNotificationHandler above already shows the alert
   });
 }

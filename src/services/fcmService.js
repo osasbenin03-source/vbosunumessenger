@@ -1,14 +1,14 @@
-/**
+﻿/**
  * FCM V1 Direct Sender using Firebase Service Account
  *
- * Sends notifications directly to FCM — no Expo relay, no backend needed.
+ * Sends notifications directly to FCM ΓÇö no Expo relay, no backend needed.
  * Works when app is completely killed on Android.
  *
  * JWT signing is done using pure JS RSA-SHA256 implementation
  * compatible with React Native's Hermes engine (no crypto.subtle needed).
  */
 
-// ── Service Account ────────────────────────────────────────────────────────
+// ΓöÇΓöÇ Service Account ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const SA_EMAIL = 'firebase-adminsdk-fbsvc@ja-messenger-a4d4b.iam.gserviceaccount.com';
 const SA_PROJECT = 'ja-messenger-a4d4b';
 const SA_TOKEN_URI = 'https://oauth2.googleapis.com/token';
@@ -45,11 +45,11 @@ yDEH3FNWBV2mICRDEH7sH01ADPQw+JWyktCYtKpwxthD9XBtMakdX3WFRUBsFeYR
 6c5CFjLK/zERMEMx5kUUJbE=
 -----END PRIVATE KEY-----`;
 
-// ── Token cache ────────────────────────────────────────────────────────────
+// ΓöÇΓöÇ Token cache ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 let _accessToken = null;
 let _tokenExpiry = 0;
 
-// ── Pure-JS Base64url ──────────────────────────────────────────────────────
+// ΓöÇΓöÇ Pure-JS Base64url ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function b64url(str) {
   return btoa(unescape(encodeURIComponent(str)))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -61,7 +61,7 @@ function b64urlBytes(bytes) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// ── Pure-JS RSA-SHA256 JWT signing ─────────────────────────────────────────
+// ΓöÇΓöÇ Pure-JS RSA-SHA256 JWT signing ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 // Uses React Native's built-in SubtleCrypto via the global crypto object
 // RN 0.73 / Hermes ships with globalThis.crypto.subtle
 async function signJWT(header, payload) {
@@ -87,7 +87,7 @@ async function signJWT(header, payload) {
   return `${sigInput}.${b64urlBytes(new Uint8Array(sigBytes))}`;
 }
 
-// ── Get OAuth2 access token ────────────────────────────────────────────────
+// ΓöÇΓöÇ Get OAuth2 access token ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function getAccessToken() {
   const now = Math.floor(Date.now() / 1000);
   if (_accessToken && _tokenExpiry > now + 300) return _accessToken;
@@ -120,7 +120,7 @@ async function getAccessToken() {
   return _accessToken;
 }
 
-// ── Send FCM V1 notification ───────────────────────────────────────────────
+// ΓöÇΓöÇ Send FCM V1 notification ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 /**
  * Send a notification directly via FCM V1 API.
  * Works when app is completely killed on Android.
@@ -129,9 +129,9 @@ async function getAccessToken() {
  * @param {string} title
  * @param {string} body
  * @param {object} data      - Custom data payload (all values must be strings)
- * @param {'calls'|'messages'} channelId
+ * @param {'calls'|'default'} channelId
  */
-export async function sendFCMV1Notification(fcmToken, title, body, data = {}, channelId = 'messages_v2') {
+export async function sendFCMV1Notification(fcmToken, title, body, data = {}, channelId = 'default') {
   if (!fcmToken || fcmToken.startsWith('ExponentPushToken')) return false;
 
   try {
@@ -160,13 +160,7 @@ export async function sendFCMV1Notification(fcmToken, title, body, data = {}, ch
         android: {
           priority: 'HIGH',
           ...(isCall
-            ? {
-                // ttl 0: if the device is unreachable the push is discarded
-                // immediately instead of being delivered late and ringing
-                // for a call that already ended.
-                ttl: '0s',
-                direct_boot_ok: true,
-              }
+            ? { direct_boot_ok: true }
             : {
                 notification: {
                   channel_id: channelId,

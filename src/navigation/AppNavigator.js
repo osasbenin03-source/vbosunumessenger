@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
@@ -13,7 +13,6 @@ import ContactsScreen from '../screens/ContactsScreen';
 import CallScreen from '../screens/CallScreen';
 import StatusScreen from '../screens/StatusScreen';
 import SettingsScreen from '../screens/SettingsScreen';
-import TonePickerScreen from '../screens/TonePickerScreen';
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupChatScreen from '../screens/GroupChatScreen';
 import CallHistoryScreen from '../screens/CallHistoryScreen';
@@ -109,7 +108,6 @@ function MainStack({ user }) {
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="Call" component={CallScreen} />
       <Stack.Screen name="CallHistory" component={CallHistoryScreen} />
-      <Stack.Screen name="TonePicker" component={TonePickerScreen} />
     </Stack.Navigator>
   );
 }

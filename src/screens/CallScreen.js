@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, StatusBar, AppState, PanResponder } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
@@ -6,15 +6,10 @@ import { Camera } from 'expo-camera';
 import * as Notifications from 'expo-notifications';
 import { startCall, answerCall, endCall, declineCall, cleanupCall } from '../services/callService';
 import { useAuth } from '../hooks/useAuth';
-import { doc, getDoc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { playRingback, playRingtone, stopRingtone } from '../services/ringtone';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// Cached copy of the stored ringtone selection — populated lazily on first
-// component mount to avoid calling AsyncStorage before the bridge is ready.
-let cachedRingtone;
-
 
 let RTCView = null;
 try {
@@ -90,7 +85,7 @@ export default function CallScreen({ navigation, route }) {
     try {
       await answerCall(callId, user.uid, callbacksRef.current);
       answeredRef.current = true;
-      // Keep ringing until the answer is actually written — answerCall() may
+      // Keep ringing until the answer is actually written ΓÇö answerCall() may
       // briefly wait for the caller's offer to land on the call doc.
       stopRingtone();
     } catch (err) {
@@ -132,7 +127,7 @@ export default function CallScreen({ navigation, route }) {
     } catch (_) {}
   }
 
-  // 2.3 — Background call notification
+  // 2.3 ΓÇö Background call notification
   useEffect(() => {
     if (!connected) return;
 
@@ -143,7 +138,7 @@ export default function CallScreen({ navigation, route }) {
       appStateRef.current = nextState;
 
       if ((prev === 'active' || prev === 'inactive') && nextState === 'background') {
-        // App going to background during active call — post persistent notification
+        // App going to background during active call ΓÇö post persistent notification
         try {
           const id = await Notifications.scheduleNotificationAsync({
             content: {
@@ -157,7 +152,7 @@ export default function CallScreen({ navigation, route }) {
           notifIdRef.current = id;
         } catch (_) {}
       } else if (nextState === 'active' && notifIdRef.current) {
-        // Returned to foreground — cancel the notification
+        // Returned to foreground ΓÇö cancel the notification
         try {
           await Notifications.cancelScheduledNotificationAsync(notifIdRef.current);
         } catch (_) {}
@@ -180,27 +175,9 @@ export default function CallScreen({ navigation, route }) {
     let cancelled = false;
     let missedTimer = null;
 
-    // Callee: ring IMMEDIATELY — playRingtone is the very first action of
-    // the callee branch, before any AsyncStorage/Firestore read, permission
-    // request or audio setup, so a slow connection can never delay the ring.
-    // The ring starts with the cached saved selection when one is already
-    // known (module-load cache), falling back to the bundled default tone;
-    // a cached 'Silent' selection skips the eager ring entirely so silent
-    // users hear nothing instead of a short default blip. A fresh
-    // AsyncStorage read then swaps in the current selection if it differs.
-    // The auto-miss timer is armed synchronously right behind it.
-    let eagerTone = 'classic_ring';
+    // Callee: ring IMMEDIATELY ΓÇö before any permission request or audio setup ΓÇö
+    // and arm the auto-miss timer synchronously so it cannot be delayed.
     if (isCallee) {
-      // Use the cached selection for the eager ring only when it resolves
-      // synchronously ('silent', builtin keys, https URLs). A `usertone:`
-      // reference needs a Firestore read before it can sound, so those users
-      // still get the instant bundled ring and the async swap afterwards.
-      if (cachedRingtone && !cachedRingtone.startsWith('usertone:')) {
-        eagerTone = cachedRingtone;
-      }
-      if (eagerTone !== 'silent') {
-        playRingtone(eagerTone).catch(() => {});
-      }
       missedTimer = setTimeout(() => {
         if (!cancelled && !answeredRef.current) {
           writeMissedCall();
@@ -211,31 +188,14 @@ export default function CallScreen({ navigation, route }) {
       (async () => {
         // playRingtone routes itself through the speaker; answerCall switches to
         // the earpiece once the user accepts, so no blocking setup is needed here.
-        let ring = null;
-        try { ring = await AsyncStorage.getItem('ringtone'); } catch (_) {}
-        cachedRingtone = ring;
-        if (!cancelled && !answeredRef.current && ring && ring !== eagerTone) {
-          playRingtone(ring).catch(() => {});
-        }
-        // Status guard, fetched in parallel with the ringing: if the call
-        // already left 'ringing' (ended/declined/missed/answered elsewhere)
-        // before this screen mounted, stop ringing immediately instead of
-        // ringing for a call that is already over. The Firestore listener
-        // below handles the missed-call record and cleanup.
-        try {
-          const snap = await getDoc(doc(db, 'calls', callId));
-          const status = snap.exists() ? snap.data()?.status : null;
-          if (!cancelled && !answeredRef.current && status && status !== 'ringing') {
-            stopRingtone();
-            clearTimeout(missedTimer);
-            navigation.goBack();
-          }
-        } catch (_) {}
+        let ring = 'classic_ring';
+        try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
+        if (!cancelled) playRingtone(ring).catch(() => {});
       })();
     }
 
     (async () => {
-      // Callee: do NOT apply the earpiece/recording audio mode here — it would
+      // Callee: do NOT apply the earpiece/recording audio mode here ΓÇö it would
       // re-route the looping ringtone away from the speaker while it plays.
       // answerCall() applies the call audio mode once the user accepts.
       if (isCallee) return;
@@ -319,7 +279,7 @@ export default function CallScreen({ navigation, route }) {
     }
   }
 
-  // 2.1 — Camera toggle
+  // 2.1 ΓÇö Camera toggle
   function toggleCamera() {
     const next = !cameraOn;
     setCameraOn(next);
@@ -328,7 +288,7 @@ export default function CallScreen({ navigation, route }) {
     }
   }
 
-  // 2.1 — Flip camera
+  // 2.1 ΓÇö Flip camera
   function flipCamera() {
     setFrontCamera(f => !f);
     try {
@@ -394,7 +354,7 @@ export default function CallScreen({ navigation, route }) {
               <Ionicons name="person-add-outline" size={22} color="#4a7fa5" />
             </TouchableOpacity>
           </View>
-          <Text style={styles.encryptedLabel}>🔒 End-to-end encrypted</Text>
+          <Text style={styles.encryptedLabel}>≡ƒöÆ End-to-end encrypted</Text>
 
           {/* Avatar */}
           <View style={styles.voiceCenter}>
@@ -404,7 +364,7 @@ export default function CallScreen({ navigation, route }) {
             <Text style={styles.name}>{isCallee ? callerName : (route.params?.chatName || 'User')}</Text>
             <Text style={styles.status}>
               {callError
-                ? '⚠️ Connection failed'
+                ? 'ΓÜá∩╕Å Connection failed'
                 : connected
                   ? `Connected ${formatTime(seconds)}`
                   : isCallee
@@ -432,20 +392,18 @@ export default function CallScreen({ navigation, route }) {
               <TouchableOpacity
                 style={styles.declineBtn}
                 onPress={handleEnd}
-                hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
                 accessibilityLabel="Decline video call"
               >
-                <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.answerBtn}
                 onPress={handleAnswer}
-                hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
                 accessibilityLabel="Pick up video call"
               >
-                <Ionicons name="videocam" size={30} color="#fff" />
+                <Ionicons name="videocam" size={28} color="#fff" />
               </TouchableOpacity>
             </View>
           </View>
@@ -492,25 +450,18 @@ export default function CallScreen({ navigation, route }) {
         <View style={styles.voiceControlsCard}>
           {isCallee && !connected ? (
             <View style={styles.incomingControls}>
-              <Text style={styles.swipeHint}>← Decline   Answer →</Text>
+              <Text style={styles.swipeHint}>ΓåÉ Decline   Answer ΓåÆ</Text>
               <View style={styles.incomingBtns} {...panRef.current.panHandlers}>
-                <TouchableOpacity
-                  style={styles.declineBtn}
-                  onPress={handleEnd}
-                  hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Decline voice call"
-                >
-                  <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                <TouchableOpacity style={styles.declineBtn} onPress={handleEnd}>
+                  <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.answerBtn}
                   onPress={handleAnswer}
-                  hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                   accessibilityRole="button"
                   accessibilityLabel="Pick up voice call"
                 >
-                  <Ionicons name="call" size={30} color="#fff" />
+                  <Ionicons name="call" size={28} color="#fff" />
                 </TouchableOpacity>
               </View>
               {/* Send message instead of answering */}
@@ -719,8 +670,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  declineBtn: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
-  answerBtn: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+  declineBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
+  answerBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   msgInsteadBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(74,127,165,0.3)' },
   msgInsteadText: { color: '#4a7fa5', fontSize: 13 },
 
