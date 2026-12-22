@@ -5,30 +5,19 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import app, { db } from '../config/firebase';
 import { signOut, updateUserProfile } from '../services/authService';
 import { useAuth } from '../hooks/useAuth';
-import { RINGTONE_OPTIONS } from '../services/ringtone';
+import { SYSTEM_DEFAULT, toneLabelFor } from '../services/ringtone';
 import { useLanguage } from '../i18n/LanguageContext';
 import translations from '../i18n/translations';
 import { useTheme } from '../contexts/ThemeContext';
 
 const storage = getStorage(app);
 const APP_VERSION = '1.0.0';
-
-// Notification tones — shorter alert sounds
-const NOTIFICATION_TONE_OPTIONS = [
-  { label: 'Default Ping', value: 'default_ping', url: 'https://assets.mixkit.co/active_storage/sfx/2866/2866-preview.mp3' },
-  { label: 'Chime', value: 'chime', url: 'https://assets.mixkit.co/active_storage/sfx/2868/2868-preview.mp3' },
-  { label: 'Soft Bell', value: 'soft_bell', url: 'https://assets.mixkit.co/active_storage/sfx/2864/2864-preview.mp3' },
-  { label: 'Pop', value: 'pop', url: 'https://assets.mixkit.co/active_storage/sfx/2863/2863-preview.mp3' },
-  { label: 'Alert', value: 'alert', url: 'https://assets.mixkit.co/active_storage/sfx/2867/2867-preview.mp3' },
-  { label: 'Silent', value: 'silent', url: null },
-];
 
 export default function SettingsScreen({ navigation }) {
   const { user } = useAuth();
@@ -63,12 +52,11 @@ export default function SettingsScreen({ navigation }) {
   const [notifMessages, setNotifMessages] = useState(true);
   const [notifCalls, setNotifCalls] = useState(true);
 
-  // Ringtone & notification tone
-  const [ringtone, setRingtone] = useState('classic_ring');
-  const [notificationTone, setNotificationTone] = useState('default_ping');
-  const [showRingtonePicker, setShowRingtonePicker] = useState(false);
-  const [showNotifTonePicker, setShowNotifTonePicker] = useState(false);
-  const [previewSound, setPreviewSound] = useState(null);
+  // Ringtone & notification tone (full-screen TonePickerScreen owns selection)
+  const [ringtone, setRingtone] = useState(SYSTEM_DEFAULT);
+  const [notificationTone, setNotificationTone] = useState(SYSTEM_DEFAULT);
+  const [ringtoneName, setRingtoneName] = useState(null);
+  const [notificationToneName, setNotificationToneName] = useState(null);
 
   // Privacy
   const [readReceipts, setReadReceipts] = useState(true);
@@ -86,24 +74,52 @@ export default function SettingsScreen({ navigation }) {
   useEffect(() => {
     loadSettings();
     loadProfileFromFirestore();
-  }, []);
+    // Tone selections can change on the TonePicker screen — refresh subtitles
+    // whenever Settings comes back into focus.
+    const unsubFocus = navigation.addListener('focus', loadToneSelections);
+    return unsubFocus;
+  }, [navigation]);
 
   async function loadSettings() {
     try {
-      const [nm, nc, rt, nt, rr, fs] = await Promise.all([
+      const [nm, nc, rr, fs] = await Promise.all([
         AsyncStorage.getItem('notificationsMessages'),
         AsyncStorage.getItem('notificationsCalls'),
-        AsyncStorage.getItem('ringtone'),
-        AsyncStorage.getItem('notificationTone'),
         AsyncStorage.getItem('readReceipts'),
         AsyncStorage.getItem('fontSize'),
       ]);
       if (nm !== null) setNotifMessages(nm !== 'false');
       if (nc !== null) setNotifCalls(nc !== 'false');
-      if (rt) setRingtone(rt);
-      if (nt) setNotificationTone(nt);
       if (rr !== null) setReadReceipts(rr !== 'false');
       if (fs) setFontSize(parseInt(fs, 10));
+      await loadToneSelections();
+    } catch (_) {}
+  }
+
+  async function loadToneSelections() {
+    try {
+      const [rt, rtName, nt, ntLegacy, ntName] = await Promise.all([
+        AsyncStorage.getItem('ringtone'),
+        AsyncStorage.getItem('ringtone_name'),
+        AsyncStorage.getItem('notification_tone'),
+        AsyncStorage.getItem('notificationTone'), // legacy key
+        AsyncStorage.getItem('notification_tone_name'),
+      ]);
+      setRingtone(rt || SYSTEM_DEFAULT);
+      setRingtoneName(rtName || null);
+      // Migrate the legacy `notificationTone` key (written by the old in-screen
+      // picker) into `notification_tone` so the displayed choice is also the
+      // tone that plays, then drop the legacy key.
+      let ntValue = nt;
+      if (!ntValue && ntLegacy) {
+        ntValue = ntLegacy;
+        try {
+          await AsyncStorage.setItem('notification_tone', ntLegacy);
+          await AsyncStorage.removeItem('notificationTone');
+        } catch (_) {}
+      }
+      setNotificationTone(ntValue || SYSTEM_DEFAULT);
+      setNotificationToneName(ntName || null);
     } catch (_) {}
   }
 
@@ -227,45 +243,6 @@ export default function SettingsScreen({ navigation }) {
     }
   }
 
-  // ── Tone preview ──────────────────────────────────────────────────────────
-
-  async function stopPreview() {
-    if (previewSound) {
-      try { await previewSound.stopAsync(); await previewSound.unloadAsync(); } catch (_) {}
-      setPreviewSound(null);
-    }
-  }
-
-  async function previewTone(url) {
-    await stopPreview();
-    if (!url) return;
-    try {
-      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const { sound } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true });
-      setPreviewSound(sound);
-      sound.setOnPlaybackStatusUpdate(status => {
-        if (status.didJustFinish) {
-          sound.unloadAsync().catch(() => {});
-          setPreviewSound(null);
-        }
-      });
-    } catch (err) {
-      console.warn('[tones] preview error:', err?.message);
-    }
-  }
-
-  async function selectRingtone(tone) {
-    setRingtone(tone.value);
-    await AsyncStorage.setItem('ringtone', tone.value).catch(() => {});
-    await previewTone(tone.url);
-  }
-
-  async function selectNotificationTone(tone) {
-    setNotificationTone(tone.value);
-    await AsyncStorage.setItem('notificationTone', tone.value).catch(() => {});
-    await previewTone(tone.url);
-  }
-
   // ── Profile name ──────────────────────────────────────────────────────────
 
   async function handleSaveName() {
@@ -293,45 +270,6 @@ export default function SettingsScreen({ navigation }) {
   }
 
   // ── Tone picker modal ─────────────────────────────────────────────────────
-
-  function TonePicker({ visible, onClose, options, selectedValue, onSelect, title }) {
-    return (
-      <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{title}</Text>
-              <TouchableOpacity onPress={() => { stopPreview(); onClose(); }}>
-                <Ionicons name="close" size={24} color="#4a7fa5" />
-              </TouchableOpacity>
-            </View>
-            {options.map(tone => (
-              <TouchableOpacity
-                key={tone.value}
-                style={styles.toneRow}
-                onPress={() => onSelect(tone)}
-              >
-                <Text style={[styles.toneName, selectedValue === tone.value && styles.toneNameSelected]}>
-                  {tone.label}
-                </Text>
-                {selectedValue === tone.value
-                  ? <Ionicons name="checkmark-circle" size={22} color="#00A86B" />
-                  : (
-                    <TouchableOpacity onPress={() => previewTone(tone.url)}>
-                      <Ionicons name="play-circle-outline" size={22} color="#4a7fa5" />
-                    </TouchableOpacity>
-                  )
-                }
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity style={styles.doneBtn} onPress={() => { stopPreview(); onClose(); }}>
-              <Text style={styles.doneBtnText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
 
   return (
     <View style={styles.root}>
@@ -520,13 +458,16 @@ export default function SettingsScreen({ navigation }) {
             />
           </View>
           <View style={styles.groupSep} />
-          <TouchableOpacity style={styles.settingsRow} onPress={() => setShowRingtonePicker(true)}>
+          <TouchableOpacity
+            style={styles.settingsRow}
+            onPress={() => navigation.navigate('TonePicker', { mode: 'ringtone' })}
+          >
             <View style={[styles.settingsIcon, { backgroundColor: '#e8c85c' }]}>
               <Text style={{ fontSize: 18 }}>🎵</Text>
             </View>
             <View style={styles.settingsRowText}>
               <Text style={styles.settingsRowTitle}>Ringtone</Text>
-              <Text style={styles.settingsRowSub}>{RINGTONE_OPTIONS.find(r => r.value === ringtone)?.label || ringtone}</Text>
+              <Text style={styles.settingsRowSub}>{ringtoneName || toneLabelFor(ringtone)}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
           </TouchableOpacity>
@@ -561,13 +502,16 @@ export default function SettingsScreen({ navigation }) {
 
         {/* ── GROUP 5: About HowFar ──────────────────────────────────── */}
         <View style={styles.settingsGroup}>
-          <TouchableOpacity style={styles.settingsRow} onPress={() => setShowNotifTonePicker(true)}>
+          <TouchableOpacity
+            style={styles.settingsRow}
+            onPress={() => navigation.navigate('TonePicker', { mode: 'notification' })}
+          >
             <View style={[styles.settingsIcon, { backgroundColor: '#e87c5c' }]}>
               <Ionicons name="notifications-outline" size={20} color="#fff" />
             </View>
             <View style={styles.settingsRowText}>
               <Text style={styles.settingsRowTitle}>Notification tone</Text>
-              <Text style={styles.settingsRowSub}>{NOTIFICATION_TONE_OPTIONS.find(r => r.value === notificationTone)?.label || notificationTone}</Text>
+              <Text style={styles.settingsRowSub}>{notificationToneName || toneLabelFor(notificationTone)}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#4a7fa5" />
           </TouchableOpacity>
@@ -596,26 +540,6 @@ export default function SettingsScreen({ navigation }) {
         </View>
 
       </ScrollView>
-
-      {/* Ringtone Picker */}
-      <TonePicker
-        visible={showRingtonePicker}
-        onClose={() => setShowRingtonePicker(false)}
-        options={RINGTONE_OPTIONS}
-        selectedValue={ringtone}
-        onSelect={selectRingtone}
-        title="Incoming Call Ringtone"
-      />
-
-      {/* Notification Tone Picker */}
-      <TonePicker
-        visible={showNotifTonePicker}
-        onClose={() => setShowNotifTonePicker(false)}
-        options={NOTIFICATION_TONE_OPTIONS}
-        selectedValue={notificationTone}
-        onSelect={selectNotificationTone}
-        title="Message Notification Tone"
-      />
 
       {/* Language Picker */}
       <Modal visible={showLangPicker} animationType="slide" transparent onRequestClose={() => setShowLangPicker(false)}>
