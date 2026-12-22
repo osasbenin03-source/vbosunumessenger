@@ -156,14 +156,9 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
       // Explicit insistent vibration pattern replaces the single-shot
       // DEFAULT_VIBRATE so the device keeps pulsing until answered.
       .setVibrate(longArrayOf(0, 500, 500, 500))
-      // Pre-O sound path with call-signalling attributes; on O+ the channel
-      // sound set above governs.
-      .setSound(
-        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-        AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
-          .build()
-      )
+      // Pre-O sound path: just the URI, no AudioAttributes (Builder.setSound
+      // only accepts Uri; AudioAttributes overload is NotificationChannel only).
+      .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
       // Hard stop matching the 45s missed-call timer, so an unanswered
       // insistent notification can never ring forever.
       .setTimeoutAfter(45000L)
