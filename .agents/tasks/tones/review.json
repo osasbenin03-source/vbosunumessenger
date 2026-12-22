@@ -1,0 +1,36 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "label": "Foreground custom tone never plays",
+      "confidence": "confirmed",
+      "detail": "notificationService.addNotificationReceivedListener — the only notification-pipeline caller of playNotificationTone — is exported but registered nowhere in the app; App.js owns the only live foreground listener and handles incoming_call navigation only. With a custom tone stored, the gated handler returns shouldPlaySound false, so a foreground message notification shows an alert and plays nothing. Fix inside notificationService.js: branch on notification.request.content.data.type === 'message' inside the handleNotification callback and call playNotificationTone(), or self-register the listener at module scope."
+    },
+    {
+      "label": "Message tone stops the incoming-call ring",
+      "confidence": "confirmed",
+      "detail": "playToneOnce opens with stopRingtone(), which unloads the shared sound handle created by playRingtone; CallScreen never restarts the loop, so any message-tone playback during ringing silences the call ring for the rest of the incoming-call window. Track the one-shot tone in its own sound handle instead of reusing the ringtone's."
+    },
+    {
+      "label": "Sound gate is global, not message-scoped",
+      "confidence": "likely",
+      "detail": "shouldPlayDefaultNotificationSound ignores notification type, so a custom message tone also silences the default sound of every other foreground notification (missed-call, generic). Scope the gate to data.type === 'message' inside the handler."
+    },
+    {
+      "label": "Local fallback can double-fire the custom tone",
+      "confidence": "likely",
+      "detail": "The FCM-failure fallback both calls playNotificationTone() directly and schedules a local notification carrying type: 'message', so once the foreground playback gap is fixed, any foreground presentation of that local notification replays the tone audibly. Key playback to a single presentation path."
+    },
+    {
+      "label": "Bot token persisted in Firestore tone docs",
+      "confidence": "confirmed",
+      "detail": "userTones/{uid}/tones documents still store the api.telegram.org/file/bot<token>/... URL required by the brief. Owner-only rules limit exposure and AsyncStorage now stores usertone:<docId> references instead, but a follow-up storing the Telegram file_id and resolving the URL in memory needs a small additive export in the out-of-scope mediaService.js."
+    },
+    {
+      "label": "Rules deploy pending (informational)",
+      "confidence": "confirmed",
+      "detail": "firestore.rules carries the owner-only userTones rule but must be re-deployed (firebase deploy --only firestore:rules) before the picker's Firestore reads and writes succeed; until then the listener degrades to an empty list and uploads throw into the existing error alert."
+    }
+  ],
+  "reviewDoc": "d:\\wireless whatsapp\\.agents\\tasks\\tones\\review.md"
+}

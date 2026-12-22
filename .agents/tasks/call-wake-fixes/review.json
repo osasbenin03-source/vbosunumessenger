@@ -1,0 +1,10 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "Insistent ring ignores remote call end — on the notification-fallback path with no user interaction, nothing native observes the call doc, so the FLAG_INSISTENT notification rings to its 45-second timeoutAfter even when the caller hangs up sooner. Non-blocking; a follow-up could shorten the cap or cancel from a native call-doc listener. (confirmed, bounded)",
+    "Cold-start silent-blip race — the module-level cachedRingtone seed may not resolve before the callee effect runs when the app cold-starts from the push, briefly ringing the bundled tone for silent users until the parallel read stops it. Non-blocking residual. (likely)",
+    "Rebuild required before any device test — all Problem 1 fixes live in plugins/withIncomingCall.js templates while android/app/src/main/java/com/obosa/vbosunum/ still holds the previously generated Kotlin; run npx expo prebuild -p android --clean (or an EAS build) before expecting wake changes on device. (confirmed)",
+    "Killed-app ring ignores user-selected tone — the calls channel sound is the system default ringtone, so a user-chosen tone rings only while the app process lives; bundling chosen tones into res/raw and setting them on the channel would close the gap. Out of scope for this diff. (confirmed, follow-up)"
+  ],
+  "reviewDoc": "d:\\wireless whatsapp\\.agents\\tasks\\call-wake-fixes\\review.md"
+}
