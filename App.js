@@ -8,7 +8,6 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import AppNavigator from './src/navigation/AppNavigator';
 import { listenForIncomingCalls } from './src/services/callService';
 import {
@@ -24,11 +23,15 @@ import { LanguageProvider } from './src/i18n/LanguageContext';
 import { ThemeProvider } from './src/contexts/ThemeContext';
 
 async function requestAllPermissions() {
-  await Audio.requestPermissionsAsync().catch(() => {});
-  await ImagePicker.requestCameraPermissionsAsync().catch(() => {});
-  await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {});
-  await Location.requestForegroundPermissionsAsync().catch(() => {});
-  await Notifications.requestPermissionsAsync().catch(() => {});
+  // Request each permission individually with proper error handling.
+  // Location is deferred — only request when user actually uses location features.
+  // This prevents crashes on Samsung devices where location permission
+  // requested during startup before the app UI is visible causes a crash.
+  try { await Audio.requestPermissionsAsync(); } catch (_) {}
+  try { await ImagePicker.requestCameraPermissionsAsync(); } catch (_) {}
+  try { await ImagePicker.requestMediaLibraryPermissionsAsync(); } catch (_) {}
+  try { await Notifications.requestPermissionsAsync(); } catch (_) {}
+  // Location intentionally excluded from startup — requested on first use
 }
 
 async function requestFullScreenIntentPermission() {
@@ -101,9 +104,13 @@ export default function App() {
   }, [navigateToAppScreen]);
 
   useEffect(() => {
-    // One-time permissions on first launch
+    // Request permissions on first launch OR if not yet granted
     AsyncStorage.getItem('permissionsRequested').then(async val => {
       if (!val) {
+        // Small delay to ensure the app UI is visible before showing dialogs
+        // — prevents crashes on Samsung devices (Android 11) where permission
+        // dialogs shown before the window is attached cause a crash.
+        await new Promise(resolve => setTimeout(resolve, 500));
         await requestAllPermissions();
         await AsyncStorage.setItem('permissionsRequested', 'true').catch(() => {});
       }

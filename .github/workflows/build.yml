@@ -90,10 +90,29 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m"
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/25.1.8937393
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: HowFar-Messenger-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Get version from app.json
+        id: version
+        run: echo "version=$(node -e "console.log(require('./app.json').expo.version)")" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release and upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}-build${{ github.run_number }}
+          name: HowFar Messenger v${{ steps.version.outputs.version }} (Build ${{ github.run_number }})
+          body: |
+            Automated build from commit ${{ github.sha }}
+            
+            **Install:** Download `app-debug.apk` below and install on your Android phone.
+            **Auto-update:** The app will notify you when a new version is available.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
