@@ -439,18 +439,20 @@ export default function CallScreen({ navigation, route }) {
               <TouchableOpacity
                 style={styles.declineBtn}
                 onPress={handleEnd}
+                hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
                 accessibilityLabel="Decline video call"
               >
-                <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.answerBtn}
                 onPress={handleAnswer}
+                hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
                 accessibilityLabel="Pick up video call"
               >
-                <Ionicons name="videocam" size={28} color="#fff" />
+                <Ionicons name="videocam" size={30} color="#fff" />
               </TouchableOpacity>
             </View>
           </View>
@@ -499,16 +501,23 @@ export default function CallScreen({ navigation, route }) {
             <View style={styles.incomingControls}>
               <Text style={styles.swipeHint}>← Decline   Answer →</Text>
               <View style={styles.incomingBtns} {...panRef.current.panHandlers}>
-                <TouchableOpacity style={styles.declineBtn} onPress={handleEnd}>
-                  <Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+                <TouchableOpacity
+                  style={styles.declineBtn}
+                  onPress={handleEnd}
+                  hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decline voice call"
+                >
+                  <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.answerBtn}
                   onPress={handleAnswer}
+                  hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                   accessibilityRole="button"
                   accessibilityLabel="Pick up voice call"
                 >
-                  <Ionicons name="call" size={28} color="#fff" />
+                  <Ionicons name="call" size={30} color="#fff" />
                 </TouchableOpacity>
               </View>
               {/* Send message instead of answering */}
@@ -717,8 +726,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  declineBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
-  answerBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
+  declineBtn: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#c62828', justifyContent: 'center', alignItems: 'center' },
+  answerBtn: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#00A86B', justifyContent: 'center', alignItems: 'center' },
   msgInsteadBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(74,127,165,0.3)' },
   msgInsteadText: { color: '#4a7fa5', fontSize: 13 },
 

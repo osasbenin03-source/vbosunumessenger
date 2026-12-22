@@ -32,31 +32,20 @@ async function requestFullScreenIntentPermission() {
   const packageName = Constants.expoConfig?.android?.package;
   if (!packageName) return;
 
-  // On Android 14+ check if permission is actually granted before skipping.
-  // The old 'requested' flag only tracks whether we opened the settings page,
-  // not whether the user granted it — re-open every launch until it is granted.
-  try {
-    const { Linking } = require('react-native');
-    // expo-notifications exposes canUseFullScreenIntent in SDK 50+
-    const Notifications = require('expo-notifications');
-    if (Notifications.canUseFullScreenIntentAsync) {
-      const canUse = await Notifications.canUseFullScreenIntentAsync();
-      if (canUse) return; // already granted, nothing to do
-    } else {
-      // Fallback: check the stored flag
-      const requested = await AsyncStorage.getItem('fullScreenIntentRequested');
-      if (requested) return;
-    }
-  } catch (_) {
-    const requested = await AsyncStorage.getItem('fullScreenIntentRequested');
-    if (requested) return;
-  }
+  // canUseFullScreenIntentAsync is not available in Expo SDK 50 —
+  // fall back to the stored flag approach.
+  const requested = await AsyncStorage.getItem('fullScreenIntentRequested').catch(() => null);
+  if (requested) return;
 
-  await IntentLauncher.startActivityAsync(
-    'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-    { data: `package:${packageName}` }
-  );
-  await AsyncStorage.setItem('fullScreenIntentRequested', 'true');
+  try {
+    await IntentLauncher.startActivityAsync(
+      'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
+      { data: `package:${packageName}` }
+    );
+  } catch (_) {
+    // Settings intent not available on this device/version — ignore
+  }
+  await AsyncStorage.setItem('fullScreenIntentRequested', 'true').catch(() => {});
 }
 
 export default function App() {

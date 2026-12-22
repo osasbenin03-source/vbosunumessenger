@@ -62,6 +62,8 @@ class IncomingCallMessagingService : FirebaseMessagingService() {
     callId: String, callerName: String, callerId: String, calleeId: String,
     callType: String, groupId: String, participants: String, scheme: String
   ): Boolean {
+    // Self-managed Telecom calls require API 26+ (Android 8.0)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
     return try {
       val telecomManager = getSystemService(TELECOM_SERVICE) as TelecomManager
       val handle = PhoneAccountHandle(
