@@ -11,16 +11,9 @@ import { db } from '../config/firebase';
 import { playRingback, playRingtone, stopRingtone } from '../services/ringtone';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Cached copy of the stored ringtone selection, refreshed from AsyncStorage
-// at module load and after every read below. It lets the callee's eager first
-// ring honour a stored 'Silent' choice synchronously: without it a silent
-// user would hear the bundled default ring until the async swap stops it.
+// Cached copy of the stored ringtone selection — populated lazily on first
+// component mount to avoid calling AsyncStorage before the bridge is ready.
 let cachedRingtone;
-try {
-  AsyncStorage.getItem('ringtone')
-    .then(value => { cachedRingtone = value; })
-    .catch(() => {});
-} catch (_) {}
 
 
 let RTCView = null;
