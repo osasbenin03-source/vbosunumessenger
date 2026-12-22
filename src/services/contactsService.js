@@ -25,11 +25,15 @@ export function normalizePhone(raw) {
 // Cached after the first successful read.
 let phonebookMapPromise = null;
 async function getPhonebookMap() {
+  const { status } = await ExpoContacts.getPermissionsAsync();
+  if (status !== 'granted') {
+    phonebookMapPromise = null;
+    return {};
+  }
   if (phonebookMapPromise) return phonebookMapPromise;
+
   phonebookMapPromise = (async () => {
     try {
-      const { status } = await ExpoContacts.getPermissionsAsync();
-      if (status !== 'granted') return {};
       const { data } = await ExpoContacts.getContactsAsync({
         fields: [ExpoContacts.Fields.Name, ExpoContacts.Fields.PhoneNumbers],
       });
@@ -42,7 +46,9 @@ async function getPhonebookMap() {
         }
       }
       return map;
-    } catch (_) {
+    } catch (err) {
+      phonebookMapPromise = null;
+      console.warn('[contacts] phone book read failed:', err?.message);
       return {};
     }
   })();

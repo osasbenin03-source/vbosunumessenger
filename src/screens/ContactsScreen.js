@@ -1,9 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   View, Text, TextInput, FlatList, TouchableOpacity,
-  StyleSheet, StatusBar, ActivityIndicator, Alert,
+  StyleSheet, StatusBar, ActivityIndicator, Alert, Linking, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Contacts from 'expo-contacts';
 import { searchContacts } from '../services/contactsService';
 import { getOrCreateChat } from '../services/messagingService';
 import { useAuth } from '../hooks/useAuth';
@@ -15,7 +16,58 @@ export default function ContactsScreen({ navigation }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [keyboardType, setKeyboardType] = useState('default');
+  const [contactsPermission, setContactsPermission] = useState(null);
+  const [contactsCanAskAgain, setContactsCanAskAgain] = useState(true);
   const debounceRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    const refreshPermission = async () => {
+      const current = await Contacts.getPermissionsAsync();
+      if (!active) return;
+      setContactsPermission(current.status);
+      setContactsCanAskAgain(current.canAskAgain !== false);
+      return current;
+    };
+    (async () => {
+      const current = await refreshPermission();
+      if (current && current.status !== 'granted' && current.canAskAgain !== false) {
+        const requested = await Contacts.requestPermissionsAsync();
+        if (active) {
+          setContactsPermission(requested.status);
+          setContactsCanAskAgain(requested.canAskAgain !== false);
+        }
+      }
+    })().catch(err => {
+      console.warn('[contacts] permission request failed:', err?.message);
+    });
+    const appStateSubscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        refreshPermission().catch(err => {
+          console.warn('[contacts] permission refresh failed:', err?.message);
+        });
+      }
+    });
+    return () => {
+      active = false;
+      appStateSubscription.remove();
+    };
+  }, []);
+
+  async function requestContactsAccess() {
+    try {
+      if (!contactsCanAskAgain) {
+        await Linking.openSettings();
+        return;
+      }
+      const permission = await Contacts.requestPermissionsAsync();
+      setContactsPermission(permission.status);
+      setContactsCanAskAgain(permission.canAskAgain !== false);
+    } catch (err) {
+      console.warn('[contacts] permission request failed:', err?.message);
+      Alert.alert('Contacts unavailable', 'Could not open contacts permission settings.');
+    }
+  }
 
   function handleChange(text) {
     setQuery(text);
@@ -50,7 +102,7 @@ export default function ContactsScreen({ navigation }) {
         chatName: contact.contactName || contact.displayName || contact.phoneNumber,
         contactUid: contact.uid,
       });
-    } catch (err) {
+    } catch {
       Alert.alert('Error', 'Could not open chat. Please try again.');
     }
   }
@@ -64,6 +116,17 @@ export default function ContactsScreen({ navigation }) {
         </TouchableOpacity>
         <Text style={styles.title}>{t('newChat')}</Text>
       </View>
+
+      {contactsPermission !== 'granted' && (
+        <TouchableOpacity style={styles.permissionPrompt} onPress={requestContactsAccess}>
+          <Ionicons name="people-outline" size={20} color="#00A86B" />
+          <Text style={styles.permissionText}>
+            {contactsCanAskAgain
+              ? 'Allow contacts access to match saved names with people on HowFar.'
+              : 'Enable contacts access in Settings to match saved names.'}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#4a7fa5" style={{ marginRight: 8 }} />
@@ -144,6 +207,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 44, paddingBottom: 14, paddingHorizontal: 14, gap: 12, backgroundColor: '#0d1b2a' },
   backBtn: { padding: 4 },
   title: { color: '#E8F4F8', fontSize: 18, fontWeight: 'bold' },
+  permissionPrompt: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: 'rgba(0,168,107,0.12)' },
+  permissionText: { flex: 1, color: '#E8F4F8', fontSize: 13 },
   searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0d1b2a', margin: 12, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
   searchInput: { flex: 1, fontSize: 15, color: '#E8F4F8' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 16, gap: 8 },

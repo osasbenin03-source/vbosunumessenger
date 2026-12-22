@@ -52,7 +52,12 @@
           "androidCollapsedTitle": "HowFar Messenger"
         }
       ],
-      "expo-contacts",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow HowFar Messenger to access your contacts to match saved names with people on HowFar."
+        }
+      ],
       "expo-camera",
       "expo-image-picker",
       "expo-document-picker",
