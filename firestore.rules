@@ -25,7 +25,7 @@ service cloud.firestore {
         allow update: if request.auth != null
           && (request.auth.uid == resource.data.senderId
             || (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'deliveredTo'])));
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'deliveredTo', 'reactions'])));
         allow delete: if false;
       }
     }
@@ -47,6 +47,29 @@ service cloud.firestore {
       match /candidates/{candidateId} {
         allow read, create: if request.auth != null;
       }
+    }
+
+    // Missed-call records — caller or callee can create/read them (docs are
+    // written by either side of a missed call); the callee may mark them seen
+    // by touching only the `seen`/`seenBy` fields.
+    match /missedCalls/{docId} {
+      allow read: if request.auth != null
+        && (resource.data.callerId == request.auth.uid
+            || resource.data.calleeId == request.auth.uid);
+      allow create: if request.auth != null
+        && (request.auth.uid == request.resource.data.callerId
+            || request.auth.uid == request.resource.data.calleeId);
+      allow update: if request.auth != null
+        && (request.auth.uid == resource.data.callerId
+            || request.auth.uid == resource.data.calleeId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenBy']);
+      allow delete: if false;
+    }
+
+    // Read-only app configuration (used by the update checker)
+    match /appConfig/{docId} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // Status - anyone can read, owner can write

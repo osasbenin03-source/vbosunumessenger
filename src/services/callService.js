@@ -135,11 +135,54 @@ async function acquireLocalStream(callType) {
   return stream;
 }
 
+// Acquire local media for the requested call type, downgrading a video call to
+// audio-only when camera capture fails instead of throwing and killing the call.
+async function acquireLocalStreamWithFallback(callType) {
+  if (callType !== 'video') return acquireLocalStream(callType);
+  try {
+    return await acquireLocalStream('video');
+  } catch (err) {
+    console.warn('[callService] video capture failed — falling back to audio-only:', err?.message);
+    return acquireLocalStream('voice');
+  }
+}
+
 export async function startCall(callId, callerId, callerName, calleeId, callType, callbacks = {}) {
   meteredIceServers = null; // reset so fresh TURN credentials are fetched each call
   pc = await createPeer(callbacks);
+  await setCallAudioMode();
 
-  const stream = await acquireLocalStream(callType);
+  const requestedType = callType || 'voice';
+
+  // Write the call doc and notify the callee BEFORE acquiring local media, so
+  // a camera failure can never leave the receiver unaware of the call.
+  await setDoc(doc(db, 'calls', callId), {
+    callerId, callerName: callerName || callerId, calleeId,
+    callType: requestedType,
+    status: 'ringing',
+    createdAt: serverTimestamp(),
+  });
+
+  // Send push notification to callee so their device rings even if app is background
+  try {
+    const calleeSnap = await getDoc(doc(db, 'users', calleeId));
+    const calleeData = calleeSnap.data();
+    // Prefer FCM token for direct V1 delivery (works when app is killed)
+    const calleeToken = calleeData?.fcmToken || calleeData?.expoPushToken;
+    if (calleeToken) {
+      await sendCallPushNotification(
+        calleeToken,
+        requestedType === 'video' ? 'Incoming video call' : 'Incoming Call',
+        `${callerName || 'Someone'} is calling you`,
+        { type: 'incoming_call', callId, callerId, callerName, calleeId, callType: requestedType }
+      );
+    }
+  } catch (_) {}
+
+  // Acquire local media only after the callee is already ringing. A failed
+  // video capture falls back to audio-only instead of aborting the call.
+  const stream = await acquireLocalStreamWithFallback(requestedType);
+  const effectiveType = stream.getVideoTracks().length > 0 ? requestedType : 'voice';
   callbacks.onLocalStream?.(stream);
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
@@ -154,30 +197,13 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
-  await setCallAudioMode();
 
-  await setDoc(doc(db, 'calls', callId), {
-    callerId, callerName: callerName || callerId, calleeId,
-    callType: callType || 'voice',
-    status: 'ringing',
-    offer: { type: offer.type, sdp: offer.sdp },
-    createdAt: serverTimestamp(),
-  });
-
-  // Send push notification to callee so their device rings even if app is background
+  // The offer is ready only now — attach it to the call doc the callee already sees.
   try {
-    const calleeSnap = await getDoc(doc(db, 'users', calleeId));
-    const calleeData = calleeSnap.data();
-    // Prefer FCM token for direct V1 delivery (works when app is killed)
-    const calleeToken = calleeData?.fcmToken || calleeData?.expoPushToken;
-    if (calleeToken) {
-      await sendCallPushNotification(
-        calleeToken,
-        'Incoming Call',
-        `${callerName || 'Someone'} is calling you`,
-        { type: 'incoming_call', callId, callerId, callerName, calleeId, callType: callType || 'voice' }
-      );
-    }
+    await updateDoc(doc(db, 'calls', callId), {
+      callType: effectiveType,
+      offer: { type: offer.type, sdp: offer.sdp },
+    });
   } catch (_) {}
 
   // Listen for remote candidates — buffer them until answer arrives
@@ -238,16 +264,46 @@ export async function startCall(callId, callerId, callerName, calleeId, callType
   return callId;
 }
 
+// The call doc is created (status 'ringing') before the caller has attached
+// its WebRTC offer, so the callee can accept while the caller is still
+// acquiring media. Wait briefly for the offer instead of failing fast.
+async function waitForCallOffer(callId, timeoutMs = 10000) {
+  const snap = await getDoc(doc(db, 'calls', callId));
+  const data = snap.data();
+  if (data?.offer) return data;
+
+  return new Promise(resolve => {
+    let unsub = () => {};
+    const timer = setTimeout(() => { unsub(); resolve(null); }, timeoutMs);
+    unsub = onSnapshot(doc(db, 'calls', callId), s => {
+      const d = s.data();
+      if (!d) return;
+      if (d.offer || d.status !== 'ringing') {
+        clearTimeout(timer);
+        unsub();
+        resolve(d.offer ? d : null);
+      }
+    }, () => {
+      clearTimeout(timer);
+      unsub();
+      resolve(null);
+    });
+  });
+}
+
 export async function answerCall(callId, calleeId, callbacks = {}) {
   clearTimeout(missedTimer);
 
   const callSnap = await getDoc(doc(db, 'calls', callId));
-  const callData = callSnap.data();
+  let callData = callSnap.data();
+  if (!callData?.offer) {
+    callData = await waitForCallOffer(callId);
+  }
   if (!callData?.offer) throw new Error('Call offer not found');
 
   pc = await createPeer(callbacks);
 
-  const stream = await acquireLocalStream(callData.callType);
+  const stream = await acquireLocalStreamWithFallback(callData.callType);
   callbacks.onLocalStream?.(stream);
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
 

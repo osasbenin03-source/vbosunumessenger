@@ -73,14 +73,21 @@ export default function CallScreen({ navigation, route }) {
   async function handleAnswer() {
     if (answeredRef.current || answeringRef.current) return;
     answeringRef.current = true;
-    stopRingtone();
     if (!callId || !user?.uid) {
       answeringRef.current = false;
+      stopRingtone();
       return;
+    }
+    // Fire-and-forget: never block answering on a camera permission dialog.
+    if (isVideo) {
+      Camera.requestCameraPermissionsAsync().catch(() => {});
     }
     try {
       await answerCall(callId, user.uid, callbacksRef.current);
       answeredRef.current = true;
+      // Keep ringing until the answer is actually written — answerCall() may
+      // briefly wait for the caller's offer to land on the call doc.
+      stopRingtone();
     } catch (err) {
       answeredRef.current = false;
       setCallError(err.message);
@@ -168,7 +175,31 @@ export default function CallScreen({ navigation, route }) {
     let cancelled = false;
     let missedTimer = null;
 
+    // Callee: ring IMMEDIATELY — before any permission request or audio setup —
+    // and arm the auto-miss timer synchronously so it cannot be delayed.
+    if (isCallee) {
+      missedTimer = setTimeout(() => {
+        if (!cancelled && !answeredRef.current) {
+          writeMissedCall();
+          stopRingtone();
+          navigation.goBack();
+        }
+      }, 45000);
+      (async () => {
+        // playRingtone routes itself through the speaker; answerCall switches to
+        // the earpiece once the user accepts, so no blocking setup is needed here.
+        let ring = 'classic_ring';
+        try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
+        if (!cancelled) playRingtone(ring).catch(() => {});
+      })();
+    }
+
     (async () => {
+      // Callee: do NOT apply the earpiece/recording audio mode here — it would
+      // re-route the looping ringtone away from the speaker while it plays.
+      // answerCall() applies the call audio mode once the user accepts.
+      if (isCallee) return;
+
       try {
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: true,
@@ -179,30 +210,11 @@ export default function CallScreen({ navigation, route }) {
         });
       } catch (_) {}
 
-      if (isVideo) {
-        try { await Camera.requestCameraPermissionsAsync(); } catch (_) {}
-      }
-
-      if (isCallee) {
-        // Play ringtone and WAIT for user to tap Accept
-        let ring = 'classic_ring';
-        try { const s = await AsyncStorage.getItem('ringtone'); if (s) ring = s; } catch (_) {}
-        playRingtone(ring).catch(() => {});
-        // Auto-miss after 45s
-        missedTimer = setTimeout(() => {
-          if (!cancelled && !answeredRef.current) {
-            writeMissedCall();
-            stopRingtone();
-            navigation.goBack();
-          }
-        }, 45000);
-      } else {
-        // Caller: start the call with shared callbacks
-        playRingback().catch(() => {});
-        startCall(callId, callerId, callerName, calleeId, callType, callbacksRef.current).catch(err => {
-          if (!cancelled) { stopRingtone(); setCallError(err.message); }
-        });
-      }
+      // Caller: start the call with shared callbacks
+      playRingback().catch(() => {});
+      startCall(callId, callerId, callerName, calleeId, callType, callbacksRef.current).catch(err => {
+        if (!cancelled) { stopRingtone(); setCallError(err.message); }
+      });
     })();
 
     // Firestore listener for BOTH caller and callee

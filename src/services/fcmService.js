@@ -144,24 +144,34 @@ export async function sendFCMV1Notification(fcmToken, title, body, data = {}, ch
       dataStr[k] = String(v);
     }
 
+    // Calls are sent as DATA-ONLY messages: a `notification` payload would be
+    // handled by the system tray when the app is killed, so the native
+    // IncomingCallMessagingService (full-screen intent / telecom wake path)
+    // would never run. Title and body travel inside `data` instead, and the
+    // native service posts its own high-priority notification.
+    // All other channels keep the `notification` block so tray notifications
+    // behave exactly as before.
     const message = {
       message: {
         token: fcmToken,
-        notification: { title, body },
-        data: dataStr,
+        ...(isCall
+          ? { data: { title: String(title), body: String(body), ...dataStr } }
+          : { notification: { title, body }, data: dataStr }),
         android: {
           priority: 'HIGH',
-          notification: {
-            channel_id: channelId,
-            sound: 'default',
-            priority: isCall ? 'MAX' : 'HIGH',
-            visibility: isCall ? 'PUBLIC' : 'PRIVATE',
-            // For calls: show as full-screen intent (rings even on lock screen)
-            default_sound: true,
-            default_vibrate_timings: true,
-            notification_count: 1,
-          },
-          ...(isCall && { direct_boot_ok: true }),
+          ...(isCall
+            ? { direct_boot_ok: true }
+            : {
+                notification: {
+                  channel_id: channelId,
+                  sound: 'default',
+                  priority: 'HIGH',
+                  visibility: 'PRIVATE',
+                  default_sound: true,
+                  default_vibrate_timings: true,
+                  notification_count: 1,
+                },
+              }),
         },
       },
     };
